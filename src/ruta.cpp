@@ -170,7 +170,7 @@ ruta::ruta(const std::string &estacion, const json &j) : movimiento(estacion, j[
     }
     valid = true;
     if (j.value("FAI", false)) set_fai(true);
-    tipo_fai = j.value("TipoFAI", "Proximidad") == "Proximidad" ? TipoFAI::Proximidad : TipoFAI::Reserva;
+    tipo_fai = j.value("TipoFAI", TipoFAI::ProximidadDireccional);
 }
 void movimiento::mover_agujas()
 {
@@ -546,7 +546,7 @@ void ruta::update()
             prioridad = bloqueo_act.prioridad_itinerario[lado_bloqueo]-bloqueo_act.prioridad_itinerario[opp_lado(lado_bloqueo)];
         }
         bool solicitud_fai = false;
-        if (tipo_fai == TipoFAI::Proximidad) {
+        if (tipo_fai == TipoFAI::Proximidad || tipo_fai == TipoFAI::ProximidadDireccional) {
             int zona_ocupacion = 0;
             nodo_proximidad *n = señal_inicio->proximidad_señal.root.get();
 
@@ -610,11 +610,11 @@ void ruta::update()
                     bool ocupado = false;
                     if (est == (n->dir == Lado::Impar ? EstadoCV::OcupadoImpar : EstadoCV::OcupadoPar)) {
                         ocupado = true;
-                    } else if (est == EstadoCV::Ocupado && !cv->is_averia() && !cv->ocupacion_intempestiva) {
+                    } else if (!cv->is_averia() && !cv->ocupacion_intempestiva && est > EstadoCV::Prenormalizado) {
                         std::optional<Lado> dir = n->seccion->get_lado_movimiento();
-                        if (dir == n->dir)
+                        if (est == EstadoCV::Ocupado && dir == n->dir)
                             ocupado = true;
-                        else if (!dir && estado_fai != EstadoFAI::EnEspera)
+                        if (tipo_fai == TipoFAI::Proximidad || (!dir && estado_fai != EstadoFAI::EnEspera))
                             ocupado = true;
                     }
                     if (ocupado) {

@@ -70,6 +70,7 @@ enum struct EstadoFAI
 enum struct TipoFAI
 {
     Proximidad,
+    ProximidadDireccional,
     Reserva
 };
 enum struct CompatibilidadManiobra
@@ -236,6 +237,7 @@ void to_json(json &j, const EstadoCanton &estado);
 void from_json(const json &j, EstadoCanton &estado);
 void to_json(json &j, const TipoMovimiento &tipo);
 void from_json(const json &j, TipoMovimiento &tipo);
+void from_json(const json &j, TipoFAI &tipo);
 void to_json(json &j, const CompatibilidadManiobra &comp);
 void from_json(const json &j, CompatibilidadManiobra &comp);
 void to_json(json &j, const TipoSeñal &tipo);

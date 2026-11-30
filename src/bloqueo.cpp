@@ -506,7 +506,7 @@ void bloqueo::update_normalizacion()
             else log(this->id, "no normalizado");
         }
     }
-    dependencias[id.dependencia]->set_alarma(TipoAlarma::NB, this, is_normalizado() ? 2 : 0, true);
+    dependencias[id.dependencia]->set_alarma(TipoAlarma::NB, this, is_normalizado() ? 0 : 2, true);
 
     if (normalizar_bloqueo && normalizado)
         normalizar_bloqueo = false;

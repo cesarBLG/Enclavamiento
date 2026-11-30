@@ -100,6 +100,7 @@ public:
             for (auto &[id,bloq] : bloqueos) {
                 if (bloq->ral()) rec = true;
             }
+            if (rec) remota_cambio_elemento("iga", id_elemento(id, "IGA"));
             return rec ? RespuestaMando::Aceptado : RespuestaMando::OrdenRechazada;
         } else if (cmd == "SI") {
             if (!cerrada && set_servicio_intermitente(true)) {

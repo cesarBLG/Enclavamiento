@@ -262,6 +262,12 @@ void from_json(const json &j, TipoMovimiento &tipo)
     else if (j == "Maniobra") tipo = TipoMovimiento::Maniobra;
     else if (j == "Rebase") tipo = TipoMovimiento::Rebase;
 }
+void from_json(const json &j, TipoFAI &tipo)
+{
+    if (j == "Proximidad") tipo = TipoFAI::Proximidad;
+    else if (j == "ProximidadDireccional") tipo = TipoFAI::ProximidadDireccional;
+    else if (j == "Reserva") tipo = TipoFAI::Reserva;
+}
 void to_json(json &j, const CompatibilidadManiobra &comp)
 {
     j = to_string(comp);

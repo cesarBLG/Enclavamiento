@@ -180,51 +180,7 @@ public:
     const std::string topic;
     cv_impl_cejes(const id_elemento &id, const json &j);
 
-    void update()
-    {
-        lados<bool> ocupado;
-        ocupado[Lado::Impar] = num_ejes[Lado::Impar] > 0;
-        ocupado[Lado::Par] = num_ejes[Lado::Par] > 0;
-        for (auto &[id, ceje] : cejes) {
-            if (ceje.averia || ceje.desconexion) {
-                averia = true;
-                ocupado[cejes[id].lado] = true;
-            }   
-        }
-        if (ocupado[Lado::Impar] && ocupado[Lado::Par]) {
-            estado_raw = EstadoCV::Ocupado;
-        } else if (ocupado[Lado::Impar]) {
-            estado_raw = EstadoCV::OcupadoImpar;
-        } else if (ocupado[Lado::Par]) {
-            estado_raw = EstadoCV::OcupadoPar;
-        } else {
-            estado_raw = normalizado ? EstadoCV::Libre : EstadoCV::Prenormalizado;
-        }
-        if (estado_raw > EstadoCV::Prenormalizado && !averia) {
-            bool normalizar = true;
-            for (auto lado : {Lado::Impar, Lado::Par}) {
-                if (num_ejes[lado] == 0) continue;
-                auto &arr = num_trenes[lado];
-                if (arr.empty()) continue;
-                if (arr.size() > 1 || arr[0] - num_ejes[lado] < fraccion_ejes_prenormalizacion * arr[0]) {
-                    normalizar = false;
-                    break;
-                }
-            }
-            if (normalizar) estado_raw = EstadoCV::Prenormalizado;
-        }
-        if (estado_raw >= estado) {
-            estado = estado_raw;
-            send_state();
-        } else if (timer_liberacion == nullptr) {
-            timer_liberacion = set_timer([this]() {
-                estado = estado_raw;
-                if (!is_averia()) averia = false;
-                timer_liberacion = nullptr;
-                send_state();
-            }, 1000);
-        }
-    }
+    void update();
 
     void message_cejes(const id_elemento &id, std::string payload)
     {

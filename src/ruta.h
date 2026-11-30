@@ -129,7 +129,7 @@ protected:
 
     bool sucesion_automatica = false;
     EstadoFAI estado_fai = EstadoFAI::EnEspera;
-    TipoFAI tipo_fai = TipoFAI::Proximidad;
+    TipoFAI tipo_fai = TipoFAI::ProximidadDireccional;
     bool fai = false;
     bool fai_disparo_unico = false;
     int64_t inicio_temporizacion_fai = 0;
