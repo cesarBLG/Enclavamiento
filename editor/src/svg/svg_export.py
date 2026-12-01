@@ -12,7 +12,7 @@ from rich_click import group
 from tomlkit import item
 
 from export import get_conexiones
-from items import Aguja, Bloqueo, Cruzamiento, CvLineal, Dependencia, Item, Point, Señal, SeccionVia, Topera
+from items import Aguja, Bloqueo, Cruzamiento, CvLineal, Dependencia, IGA, Item, Point, Señal, SeccionVia, TipoSeñal, Topera
 from label_positions import (
 	LABEL_FONT_SIZE, LABEL_SIDE_PADDING, SIGNAL_ICON_HEIGHT, SIGNAL_ICON_WIDTH,
 	label_anchor, label_angle, label_background_width, label_text_anchor,
@@ -68,7 +68,7 @@ class Symbol:
 
 simbolos = {
 	label: Symbol(Path(__file__).resolve().parent.parent.parent / "symbols" / f"{label}.svg", label)
-	for label in ("signal", "bloqueoVia", "IMV", "FMV", "bloqueo",
+	for label in ("signal", "retroceso", "bloqueoVia", "IMV", "FMV", "bloqueo",
 	             "csb", "prohibirBloqueo")
 }
 
@@ -243,7 +243,7 @@ def _signal_group(item: Señal) -> tuple[ElementTree.Element, list[Point]]:
 	normal = Point(sin(item.rotation.angle), -cos(item.rotation.angle))
 	foot = item.position + normal * item.offset_pie
 	angle = degrees(item.rotation.angle)
-	signal = simbolos["signal"]
+	signal = simbolos["retroceso" if item.tipo_señal in (TipoSeñal.Maniobra, TipoSeñal.Retroceso) else "signal"]
 	use = signal.use()
 	use.set("transform", f"translate({foot.x - item.position.x:.15g} {foot.y - item.position.y:.15g}) rotate({angle:.15g}) translate(0 {-signal.height:.15g})")
 	use.set("{http://www.inkscape.org/namespaces/inkscape}label", "objeto")
@@ -264,7 +264,7 @@ def _signal_group(item: Señal) -> tuple[ElementTree.Element, list[Point]]:
 	desc = ElementTree.Element("{http://www.w3.org/2000/svg}desc")
 	mandos = []
 	if item.inicio_ruta:
-		if item.tipo_señal != "Maniobra" and item.tipo_señal != "Retroceso":
+		if item.tipo_señal not in (TipoSeñal.Maniobra, TipoSeñal.Retroceso):
 			mandos += ["I", "ID", "R"]
 		mandos += ["M", "DAI", "CS", "BS", "ABS"]
 	else:
@@ -582,6 +582,36 @@ def _dependencia_group(item: Dependencia):
 	return group
 
 
+_IGA_LABELS = (
+	("MA", "ma"), ("AG", "ag"), ("PN", "pn"), ("FI", "fi"),
+	("EC", "si"), ("EI", "ei"), ("EL", "el"), ("EN", "en"),
+	("EA", "eag"), ("SE", "se"), ("OR", "or"), ("OV", "ov"),
+	("CE", "ce"), ("EM", "em"), ("CB", "cb"), ("NB", "nb"),
+	("DE", "de"), ("CF", "cf"), ("RE", "re"), ("RM", "rm"),
+	("LD", "lum"), ("BA", "ba"),
+)
+
+
+def _iga_group(item: IGA):
+	inkscape_label = "{http://www.inkscape.org/namespaces/inkscape}label"
+	group = ElementTree.Element("{http://www.w3.org/2000/svg}g", {
+		inkscape_label: item.id.dep,
+	})
+	spacing = 22
+	start = -(len(_IGA_LABELS) - 1) * spacing / 2
+	for index, (text, label) in enumerate(_IGA_LABELS):
+		icon = ElementTree.SubElement(group, "{http://www.w3.org/2000/svg}g", {
+			inkscape_label: label,
+		})
+		node = ElementTree.SubElement(icon, "{http://www.w3.org/2000/svg}text", {
+			"x": f"{start + index * spacing:.15g}", "y": "0",
+			"text-anchor": "middle", "dominant-baseline": "middle",
+			"font-size": "14", "font-family": "sans-serif", "fill": "red",
+		})
+		ElementTree.SubElement(node, "{http://www.w3.org/2000/svg}tspan").text = text
+	return group
+
+
 def generate_item_svg_components(item: Item, related_items=()):
 	"""Devuelve elementos SVG locales agrupados por layer, listos para cachear."""
 	if isinstance(item, SeccionVia):
@@ -634,6 +664,8 @@ def generate_item_svg_components(item: Item, related_items=()):
 				components["FMV"] = [fmv]
 		elif isinstance(item, Dependencia):
 			components["Estación"] = [_dependencia_group(item)]
+		elif isinstance(item, IGA):
+			components["IGA"] = [_iga_group(item)]
 	position = item.position
 	for layer, elements in components.items():
 		for element in elements:
@@ -661,6 +693,8 @@ def generate_item_svg_components(item: Item, related_items=()):
 				element.set("transform", f"rotate({degrees(item.rotation.angle):.15g})")
 			elif isinstance(item, Dependencia):
 				element.set("transform", "")
+			elif isinstance(item, IGA):
+				element.set("transform", "")
 	return components
 
 
@@ -686,6 +720,8 @@ def _export_cached_components(item, components):
 				component.set("transform", f"translate({item.position.x:.15g} {item.position.y:.15g}) rotate({degrees(item.rotation.angle):.15g})")
 			elif isinstance(item, Dependencia):
 				component.set("transform", f"translate({item.position.x:.15g} {item.position.y:.15g})")
+			elif isinstance(item, IGA):
+				component.set("transform", f"translate({item.position.x:.15g} {item.position.y:.15g})")
 	return result
 
 
@@ -699,7 +735,7 @@ def export_svg(items: Iterable[Item]) -> str:
 	items = list(items)
 	secciones = [item for item in items if isinstance(item, SeccionVia)]
 	connections = {id(item): get_conexiones(item, secciones) for item in secciones}
-	layers = {"CV": [], "Aguja": [], "Cruzamientos": [], "Señal": [], "IMV": [], "FMV": [], "Destino": [], "Bloqueo": [], "Estación": []}
+	layers = {"CV": [], "Aguja": [], "Cruzamientos": [], "Señal": [], "IMV": [], "FMV": [], "Destino": [], "Bloqueo": [], "Estación": [], "IGA": []}
 	bounds = [None,None,None,None]
 	def update_bounds(points):
 		if isinstance(points, Point):
@@ -783,6 +819,10 @@ def export_svg(items: Iterable[Item]) -> str:
 			width = max(len(item.nombre) * 12, len(item.id.id_corto) * 10) + len(item.remoto) * 9.5 + 10
 			update_bounds([Point(item.position.x - width / 2, item.position.y - 27),
 			               Point(item.position.x + width / 2, item.position.y + 12)])
+		elif isinstance(item, IGA):
+			layers["IGA"].extend(_export_cached_components(item, cached)["IGA"])
+			update_bounds([Point(item.position.x - 11 * (len(_IGA_LABELS) - 1) - 10, item.position.y - 10),
+			               Point(item.position.x + 11 * (len(_IGA_LABELS) - 1) + 10, item.position.y + 10)])
 		elif isinstance(item, Aguja):
 			absolute = [item.position]
 			absolute.extend(

@@ -575,6 +575,13 @@ def validate_senal(errors, path, js, current_dep):
         current_dep,
         "CVs",
     )
+    check_reference_list(
+        errors,
+        f"{path}/InicioProximidad",
+        js.get("InicioProximidad", []),
+        current_dep,
+        "Secciones",
+    )
 
     for field in ("RutaNecesaria", "ItinerariosDesviada"):
         if field in js and not isinstance(js[field], bool):
@@ -628,6 +635,9 @@ def validate_bloqueo(errors, path, jb, current_dep):
 
     if "Vía" in jb and not isinstance(jb["Vía"], str):
         errors.append(f"{path}/Vía: debe ser una cadena")
+    for field in ("NormalizaciónEscapeAutomática", "Deslizamiento"):
+        if field in jb and not isinstance(jb[field], bool):
+            errors.append(f"{path}/{field}: debe ser booleano")
 
 
 def validate_destino_ruta(errors, path, idd, jdest, current_dep):

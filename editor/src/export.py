@@ -1,7 +1,7 @@
 """Exporta el grafo geométrico de vías al formato de enclavamiento."""
 
 from typing import List
-from items import Item, Aguja, Cruzamiento, CvLineal, Lado, Señal, SeccionVia, Bloqueo, Topera
+from items import Item, Aguja, Cruzamiento, CvLineal, Lado, Señal, SeccionVia, Bloqueo, Topera, TipoSeñal
 
 def conectados(first, second):
     p1, a1 = first
@@ -39,6 +39,12 @@ def lado_in(item, out):
         return None
     return lado_out(item, out).opp_lado()
 
+def get_out(item, sec):
+    for out, pos in enumerate(item.get_outs()):
+        for out2, pos2 in enumerate(sec.get_outs()):
+            if conectados(pos, pos2):
+                return out
+    return None
 
 def asignar_lado(secciones, conexiones):
     roots = [sec for sec in secciones if sec.lado is not None]
@@ -128,6 +134,8 @@ def generar_config_ence(itemlist: List[Item]):
     def get_config_list(dep, kind):
         return config.setdefault(dep, {}).setdefault(kind, [])
 
+    señales = {}
+    señales_xref = {}
     for item in itemlist:
         if isinstance(item, Señal):
             for sec in secciones:
@@ -136,24 +144,102 @@ def generar_config_ence(itemlist: List[Item]):
                         section, pin, lado = get_seccion_pin_lado(out, sec, conexiones)
                         if section is None or lado is None:
                             continue
-                        get_config(item.id.dep, "Señales")[item.id.id_corto] = {
-                            "Tipo": item.tipo_señal.name,
-                            "Sección": section.id.id,
-                            "Pin": pin,
-                            "Lado": lado.name,
-                        }
-                        signal_config = get_config(item.id.dep, "Señales")[item.id.id_corto]
-                        foco_codes = {"V": "V", "R": "R", "B": "B", "Az": "Az", "A": "A"}
-                        if (len(item.focos) > 0):
-                            signal_config["Focos"] = "".join(foco_codes[f] for f in ("V", "R", "B", "Az", "A") if f in item.focos)
-                        if item.aspectos_pantalla:
-                            signal_config["AspectosPantalla"] = list(item.aspectos_pantalla)
-                        if not item.inicio_ruta:
-                            signal_config["RutaNecesaria"] = False
+                        señales[item] = (section, pin, lado)
+                        señales_xref[(section, pin, lado)] = item
                         break
                 else:
                     continue
                 break
+
+    def compute_protecting_signals(sec: SeccionVia, out0: int):
+        prev_signals = []
+        lado = lado_out(sec, out0)
+        outs = sec.get_oriented_connections(lado == sec.lado)
+        for i, out in enumerate(outs):
+            if not (min(out, out0), max(out, out0)) in sec.get_connections():
+                continue
+            señal = señales_xref.get((sec, i, lado))
+            if señal is not None and señal.tipo_señal not in [TipoSeñal.Retroceso, TipoSeñal.Maniobra]:
+                prev_signals.append(señal)
+                continue
+            sec2, out2 = conexiones[sec][out]
+            if sec2 is None or sec2.lado is None:
+                continue
+            prev_signals += compute_protecting_signals(sec2, out2)
+        return prev_signals
+    def get_inicio_proximidad(señal, asp1=0, asp2=14):
+        aspectos = [
+            "Parada",
+            "RebaseAutorizado",
+            "IndicadoraDesviada",
+            "IndicadoraDirecta",
+            "MovimientoAutorizado",
+            "RebaseAutorizadoDestellos",
+            "ParadaSelectiva",
+            "ParadaSelectivaDestellos",
+            "Precaución",
+            "ParadaDiferida",
+            "AnuncioParada",
+            "AnuncioPrecaucion",
+            "PreanuncioParada",
+            "VíaLibreCondicional",
+            "VíaLibre",
+        ]
+        if señal.aspecto_anterior_señal:
+            asp_table = señal.aspecto_anterior_señal
+        else:
+            asp_table = {"Parada": "AnuncioParada", "AnuncioParada": "VíaLibre"}
+        asp_table = [(aspectos.index(k), aspectos.index(v)) for k, v in asp_table.items()]
+        asp_table.sort(key=lambda x: x[0])
+        def get_prev(asp):
+            prev = aspectos.index("AnuncioParada")
+            for (k, v) in asp_table:
+                if k <= asp:
+                    prev = v
+            return prev
+
+        asp1 = get_prev(asp1)
+        asp2 = get_prev(asp2)
+        sec, pin, lado = señales[señal]
+        out = sec.get_oriented_connections(lado == sec.lado)[pin]
+        sec2, out2 = conexiones[sec][out]
+        if sec2 is None:
+            return []
+        if asp1 >= asp2:
+            return [sec2.id.id]
+        prox = []
+        for signal in compute_protecting_signals(sec2, out2):
+            prox += get_inicio_proximidad(signal, asp1, asp2)
+        return prox
+
+    for item in itemlist:
+        if isinstance(item, Señal):
+            if item in señales:
+                section, pin, lado = señales[item]
+                get_config(item.id.dep, "Señales")[item.id.id_corto] = {
+                    "Tipo": item.tipo_señal.name,
+                    "Sección": section.id.id,
+                    "Pin": pin,
+                    "Lado": lado.name,
+                }
+                signal_config = get_config(item.id.dep, "Señales")[item.id.id_corto]
+                foco_codes = {"V": "V", "R": "R", "B": "B", "Az": "Az", "A": "A"}
+                if (len(item.focos) > 0):
+                    signal_config["Focos"] = "".join(foco_codes[f] for f in ("V", "R", "B", "Az", "A") if f in item.focos)
+                if item.aspectos_pantalla:
+                    signal_config["AspectosPantalla"] = list(item.aspectos_pantalla)
+                if item.aspecto_anterior_señal:
+                    signal_config["AspectoAnteriorSeñal"] = dict(item.aspecto_anterior_señal)
+                if not item.inicio_ruta:
+                    signal_config["RutaNecesaria"] = False
+                if item.itinerarios_desviada:
+                    signal_config["ItinerariosDesviada"] = True
+                if item.inicio_proximidad:
+                    signal_config["InicioProximidad"] = list(item.inicio_proximidad)
+                elif item.tipo_señal not in [TipoSeñal.Retroceso, TipoSeñal.Maniobra]:
+                    prox = get_inicio_proximidad(item)
+                    if len(prox) > 0:
+                        signal_config["InicioProximidad"] = prox
             if item.final_ruta:
                 get_config(item.id.dep, "DestinosRuta")[item.id.id_corto] = {"Tipo": "Señal"}
         elif isinstance(item, CvLineal):
@@ -198,7 +284,6 @@ def generar_config_ence(itemlist: List[Item]):
             get_config(item.id.dep, "DestinosRuta")[item.id.id_corto] = {"Tipo": "FinalVía"}
         elif isinstance(item, Bloqueo):
             get_config(item.id.dep, "DestinosRuta")[item.id.id_corto] = {"Tipo": "Colateral"}
-            continue
             for sec in secciones:
                 for out, pos in enumerate(sec.get_outs()):
                     if conectados(item.get_outs()[0], pos):
@@ -218,11 +303,24 @@ def generar_config_ence(itemlist: List[Item]):
                                     break
                             else:
                                 sec2, in2 = conexiones[sec2][1-in2]
+                        if colateral is None:
+                            import re
+                            match = re.match(r"([A-Za-z]+)(\d*)", item.id.id_corto)
+                            if match:
+                                colateral = match.group(1)
                         bloqueo_config["Colateral"] = colateral
-                        if not id.id_corto.startswith(colateral):
+                        if not item.id.id_corto.startswith(colateral):
                             continue
-                        via = id.id_corto[len(colateral):]
+                        via = item.id.id_corto[len(colateral):]
                         if len(via) > 0:
                             bloqueo_config["Vía"] = via
+                        bloqueo_config["Tipo"] = item.tipo_bloqueo
+                        if item.tipo_bloqueo in Bloqueo.TIPOS_CON_SENTIDO:
+                            sentido = (lado if item.sentido_preferente == "Emisor"
+                                       else lado.opp_lado())
+                            bloqueo_config["SentidoPreferente"] = sentido.name
+                        bloqueo_config["CVsEntrada"] = item.cvs_entrada
+                        bloqueo_config["NormalizaciónEscapeAutomática"] = item.normalizacion_escape_automatica
+                        bloqueo_config["Deslizamiento"] = item.deslizamiento_bloqueo
                         get_config_list(item.id.dep, "Bloqueos").append(bloqueo_config)
     return config

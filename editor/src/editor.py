@@ -20,10 +20,11 @@ try:
     from PyQt6.QtSvg import QSvgRenderer
     from PyQt6.QtWidgets import (
         QApplication, QCheckBox, QComboBox, QFormLayout,
-        QFileDialog, QGraphicsItemGroup, QGraphicsRectItem, QGraphicsScene,
+        QFileDialog, QGraphicsItemGroup, QGraphicsRectItem, QGraphicsScene, QHeaderView, QScrollArea,
         QGraphicsTextItem, QGraphicsView, QHBoxLayout,
         QLabel, QLineEdit, QMainWindow, QMessageBox,
         QListWidget, QPushButton, QSplitter, QToolButton, QVBoxLayout, QWidget,
+        QTableWidget, QTableWidgetItem,
     )
     LEFT_BUTTON = Qt.MouseButton.LeftButton
 except ImportError:
@@ -32,15 +33,16 @@ except ImportError:
     from PyQt5.QtSvg import QSvgRenderer
     from PyQt5.QtWidgets import (
         QApplication, QCheckBox, QComboBox, QFormLayout,
-        QFileDialog, QGraphicsItemGroup, QGraphicsRectItem, QGraphicsScene,
+        QFileDialog, QGraphicsItemGroup, QGraphicsRectItem, QGraphicsScene, QHeaderView, QScrollArea,
         QGraphicsTextItem, QGraphicsView, QHBoxLayout,
         QLabel, QLineEdit, QMainWindow, QMessageBox,
         QListWidget, QPushButton, QShortcut, QSplitter, QToolButton, QVBoxLayout, QWidget,
+        QTableWidget, QTableWidgetItem,
     )
     LEFT_BUTTON = Qt.LeftButton
 
 from items import (
-    Aguja, Angle, Bloqueo, Cruzamiento, CvLineal, Dependencia, Direccion, GEOMETRY_TOLERANCE, IdElemento, Lado, Point, Señal, TipoSeñal,
+    Aguja, Angle, Bloqueo, Cruzamiento, CvLineal, Dependencia, Direccion, GEOMETRY_TOLERANCE, IdElemento, IGA, Lado, Point, Señal, TipoSeñal,
     Topera, deserialize_layout, serialize_layout,
 )
 from export import generar_config_ence
@@ -61,7 +63,12 @@ ROWS = 16
 SNAP_DISTANCE = 10
 PICK_TOLERANCE = 5.0
 GRID_EXTENSION_TRIGGER = 2
-GRID_EXTENSION_CELLS = 10
+GRID_EXTENSION_CELLS = 5
+ASPECTOS_SEÑAL = (
+    "Parada", "RebaseAutorizado", "RebaseAutorizadoDestellos",
+    "MovimientoAutorizado", "ParadaSelectiva", "ParadaSelectivaDestellos",
+    "ParadaDiferida", "Precaución", "AnuncioParada", "AnuncioPrecaución", "VíaLibre",
+)
 SIGNAL_ICON_PATH = Path(__file__).resolve().parent.parent / "symbols" / "signal.svg"
 IMV_ICON_PATH = Path(__file__).resolve().parent.parent / "symbols" / "IMV.svg"
 BLOQUEO_ICON_PATH = Path(__file__).resolve().parent.parent / "symbols" / "bloqueo.svg"
@@ -117,6 +124,8 @@ def item_kind_name(item):
         return "Bloqueo"
     if isinstance(item, Dependencia):
         return "Dependencia"
+    if isinstance(item, IGA):
+        return "IGA"
     return None
 
 
@@ -153,6 +162,8 @@ class AddItemCommand:
             self.text = f"Bloqueo {item.id.id}"
         elif isinstance(item, Dependencia):
             self.text = f"Dependencia {item.id.id}"
+        elif isinstance(item, IGA):
+            self.text = f"IGA {item.id.id}"
         else:
             self.text = f"Señal {item.tipo_señal.name} {item.id.id}"
 
@@ -406,8 +417,17 @@ class EditItemCommand:
             state["final_ruta"] = item.final_ruta
             state["posicion_etiqueta"] = item.posicion_etiqueta
             state["posicion_automatismos"] = item.posicion_automatismos
+            state["aspecto_anterior_señal"] = dict(item.aspecto_anterior_señal)
+            state["itinerarios_desviada"] = item.itinerarios_desviada
+            state["inicio_proximidad"] = list(item.inicio_proximidad)
         elif isinstance(item, Dependencia):
             state.update(nombre=item.nombre, remoto=item.remoto)
+        elif isinstance(item, Bloqueo):
+            state.update(tipo_bloqueo=item.tipo_bloqueo,
+                         sentido_preferente=item.sentido_preferente,
+                         cvs_entrada=item.cvs_entrada,
+                         normalizacion_escape_automatica=item.normalizacion_escape_automatica,
+                         deslizamiento_bloqueo=item.deslizamiento_bloqueo)
         return state
 
     def apply(self, state):
@@ -428,9 +448,18 @@ class EditItemCommand:
             self.item.final_ruta = state["final_ruta"]
             self.item.posicion_etiqueta = state["posicion_etiqueta"]
             self.item.posicion_automatismos = state["posicion_automatismos"]
+            self.item.aspecto_anterior_señal = dict(state["aspecto_anterior_señal"])
+            self.item.itinerarios_desviada = state["itinerarios_desviada"]
+            self.item.inicio_proximidad = list(state["inicio_proximidad"])
         elif isinstance(self.item, Dependencia):
             self.item.nombre = state["nombre"]
             self.item.remoto = state["remoto"]
+        elif isinstance(self.item, Bloqueo):
+            self.item.tipo_bloqueo = state["tipo_bloqueo"]
+            self.item.sentido_preferente = state["sentido_preferente"]
+            self.item.cvs_entrada = state["cvs_entrada"]
+            self.item.normalizacion_escape_automatica = state["normalizacion_escape_automatica"]
+            self.item.deslizamiento_bloqueo = state["deslizamiento_bloqueo"]
         self.editor.set_selection([self.item])
 
     def execute(self):
@@ -459,8 +488,16 @@ class ItemConfigPanel(QWidget):
         self.signal_lamps = {}
         self.signal_route_start = None
         self.signal_route_end = None
-        self.speed_list = None
-        self.speed_edit = None
+        self.speed_table = None
+        self.previous_aspects = None
+        self.itinerarios_desviada = None
+        self.proximity_table = None
+        self.block_type = None
+        self.block_preferred_direction = None
+        self.block_preferred_label = None
+        self.block_cvs_entrada = None
+        self.block_normalizacion_escape = None
+        self.block_deslizamiento = None
         self.station_name_edit = None
         self.remote_edit = None
 
@@ -473,14 +510,16 @@ class ItemConfigPanel(QWidget):
 
         self.form_widget = QWidget(self)
         self.form_layout = QFormLayout(self.form_widget)
+        self.form_scroll = QScrollArea(self)
+        self.form_scroll.setWidgetResizable(True)
+        self.form_scroll.setWidget(self.form_widget)
 
         self.apply_button = QPushButton("Aplicar cambios", self)
         self.apply_button.clicked.connect(self.apply_changes)
 
         layout.addWidget(self.title_label)
         layout.addWidget(self.summary_label)
-        layout.addWidget(self.form_widget)
-        layout.addStretch(1)
+        layout.addWidget(self.form_scroll, 1)
         layout.addWidget(self.apply_button)
 
         self.setMinimumWidth(320)
@@ -506,8 +545,16 @@ class ItemConfigPanel(QWidget):
         self.signal_lamps = {}
         self.signal_route_start = None
         self.signal_route_end = None
-        self.speed_list = None
-        self.speed_edit = None
+        self.speed_table = None
+        self.previous_aspects = None
+        self.itinerarios_desviada = None
+        self.proximity_table = None
+        self.block_type = None
+        self.block_preferred_direction = None
+        self.block_preferred_label = None
+        self.block_cvs_entrada = None
+        self.block_normalizacion_escape = None
+        self.block_deslizamiento = None
         self.station_name_edit = None
         self.remote_edit = None
         self.current_kind = None
@@ -520,6 +567,9 @@ class ItemConfigPanel(QWidget):
         if kind == "Dependencia":
             self.name_edit.setReadOnly(True)
             self.form_layout.addRow("ID de estación:", self.name_edit)
+        elif kind == "IGA":
+            self.name_edit.setReadOnly(True)
+            self.form_layout.addRow("ID:", self.name_edit)
         elif kind == "Tramo de vía":
             self.form_layout.addRow("Nombre del CV:", self.name_edit)
         else:
@@ -563,6 +613,28 @@ class ItemConfigPanel(QWidget):
             self.cv_offset.setToolTip("Distancia desde la entrada del CV; desplaza juntas sus etiquetas y símbolos.")
             self.form_layout.addRow("Offset desde la entrada:", self.cv_offset)
 
+        if kind == "Bloqueo":
+            self.block_type = QComboBox(self)
+            for bloqueo_type in Bloqueo.TIPOS:
+                self.block_type.addItem(bloqueo_type, bloqueo_type)
+            self.form_layout.addRow("Tipo:", self.block_type)
+            self.block_preferred_direction = QComboBox(self)
+            self.block_preferred_direction.addItem("Emisor", "Emisor")
+            self.block_preferred_direction.addItem("Receptor", "Receptor")
+            self.block_preferred_label = QLabel("Sentido preferente:", self)
+            self.form_layout.addRow(self.block_preferred_label, self.block_preferred_direction)
+            self.block_type.currentIndexChanged.connect(self.update_block_direction_visibility)
+            self.update_block_direction_visibility()
+            self.block_cvs_entrada = QComboBox(self)
+            for number in (0, 1, 2):
+                self.block_cvs_entrada.addItem(str(number), number)
+            self.form_layout.addRow("Número de CVs entrada:", self.block_cvs_entrada)
+            self.block_normalizacion_escape = QCheckBox("NormalizaciónEscapeAutomática", self)
+            self.form_layout.addRow(self.block_normalizacion_escape)
+            self.block_deslizamiento = QCheckBox("DeslizamientoBloqueo", self)
+            self.block_deslizamiento.setChecked(True)
+            self.form_layout.addRow(self.block_deslizamiento)
+
         if kind == "Señal":
             self.signal_type = QComboBox(self)
             for signal_type in TipoSeñal:
@@ -596,32 +668,100 @@ class ItemConfigPanel(QWidget):
                 self.signal_lamps[code] = checkbox
                 lamp_layout.addWidget(checkbox)
             self.form_layout.addRow("Focos:", lamp_widget)
-            self.speed_list = QListWidget(self)
-            self.form_layout.addRow("Velocidades pantalla:", self.speed_list)
+            self.speed_table = QTableWidget(0, 1, self)
+            self.speed_table.setHorizontalHeaderLabels(("Velocidad pantalla",))
+            self.speed_table.horizontalHeader().setSectionResizeMode(
+                QHeaderView.ResizeMode.Stretch if hasattr(QHeaderView, "ResizeMode") else QHeaderView.Stretch
+            )
+            self.form_layout.addRow(self.speed_table)
             speed_controls = QWidget(self)
             speed_layout = QHBoxLayout(speed_controls)
             speed_layout.setContentsMargins(0, 0, 0, 0)
-            self.speed_edit = QLineEdit(speed_controls)
-            self.speed_edit.setPlaceholderText("I60, D30 o 90")
             add_speed = QPushButton("Añadir", speed_controls)
-            remove_speed = QPushButton("Quitar", speed_controls)
+            remove_speed = QPushButton("Eliminar", speed_controls)
             add_speed.clicked.connect(self.add_screen_speed)
-            remove_speed.clicked.connect(lambda: self.speed_list.takeItem(self.speed_list.currentRow()) if self.speed_list.currentRow() >= 0 else None)
-            speed_layout.addWidget(self.speed_edit)
+            remove_speed.clicked.connect(self.remove_screen_speed)
             speed_layout.addWidget(add_speed)
             speed_layout.addWidget(remove_speed)
-            self.form_layout.addRow("Editar velocidades:", speed_controls)
+            self.form_layout.addRow(speed_controls)
+            self.previous_aspects = QTableWidget(0, 2, self)
+            self.previous_aspects.setHorizontalHeaderLabels(("Aspecto señal", "Aspecto anterior"))
+            self.previous_aspects.horizontalHeader().setSectionResizeMode(
+                QHeaderView.ResizeMode.Stretch if hasattr(QHeaderView, "ResizeMode") else QHeaderView.Stretch
+            )
+            self.previous_aspects.horizontalHeader().setStretchLastSection(True)
+            self.form_layout.addRow(self.previous_aspects)
+            aspect_controls = QWidget(self)
+            aspect_layout = QHBoxLayout(aspect_controls)
+            aspect_layout.setContentsMargins(0, 0, 0, 0)
+            add_aspect = QPushButton("Añadir", aspect_controls)
+            remove_aspect = QPushButton("Eliminar", aspect_controls)
+            add_aspect.clicked.connect(self.add_previous_aspect)
+            remove_aspect.clicked.connect(self.remove_previous_aspect)
+            aspect_layout.addWidget(add_aspect)
+            aspect_layout.addWidget(remove_aspect)
+            self.form_layout.addRow(aspect_controls)
+            self.itinerarios_desviada = QCheckBox("Itinerarios a desviada", self)
+            self.form_layout.addRow(self.itinerarios_desviada)
+            self.proximity_table = QTableWidget(0, 1, self)
+            self.proximity_table.setHorizontalHeaderLabels(("ID inicio proximidad",))
+            self.proximity_table.horizontalHeader().setSectionResizeMode(
+                QHeaderView.ResizeMode.Stretch if hasattr(QHeaderView, "ResizeMode") else QHeaderView.Stretch
+            )
+            self.form_layout.addRow(self.proximity_table)
+            proximity_controls = QWidget(self)
+            proximity_layout = QHBoxLayout(proximity_controls)
+            proximity_layout.setContentsMargins(0, 0, 0, 0)
+            add_proximity = QPushButton("Añadir", proximity_controls)
+            remove_proximity = QPushButton("Eliminar", proximity_controls)
+            add_proximity.clicked.connect(self.add_proximity_cv)
+            remove_proximity.clicked.connect(
+                self.remove_proximity_cv
+            )
+            proximity_layout.addWidget(add_proximity)
+            proximity_layout.addWidget(remove_proximity)
+            self.form_layout.addRow(proximity_controls)
+
+    def add_proximity_cv(self):
+        row = self.proximity_table.rowCount()
+        self.proximity_table.insertRow(row)
+        self.proximity_table.setItem(row, 0, QTableWidgetItem(""))
+
+    def remove_proximity_cv(self):
+        row = self.proximity_table.currentRow()
+        if row >= 0:
+            self.proximity_table.removeRow(row)
+
+    def add_previous_aspect(self, own="", previous=""):
+        row = self.previous_aspects.rowCount()
+        self.previous_aspects.insertRow(row)
+        for column, selected in enumerate((own, previous)):
+            combo = QComboBox(self.previous_aspects)
+            combo.addItem("", "")
+            for aspect in ASPECTOS_SEÑAL:
+                combo.addItem(aspect, aspect)
+            combo.setCurrentIndex(max(0, combo.findData(selected)))
+            self.previous_aspects.setCellWidget(row, column, combo)
+
+    def remove_previous_aspect(self):
+        row = self.previous_aspects.currentRow()
+        if row >= 0:
+            self.previous_aspects.removeRow(row)
 
     def add_screen_speed(self):
-        value = self.speed_edit.text().strip().upper() if self.speed_edit else ""
-        if not value or not (value.isdigit() or (value[0] in "ID" and value[1:].isdigit())):
-            QMessageBox.warning(self, "Velocidad inválida", "Usa una velocidad como I60, D30 o 90.")
-            return
-        if self.speed_list.findItems(value, Qt.MatchFlag.MatchExactly if hasattr(Qt, "MatchFlag") else Qt.MatchExactly):
-            QMessageBox.warning(self, "Velocidad repetida", "Esa velocidad ya está en la lista.")
-            return
-        self.speed_list.addItem(value)
-        self.speed_edit.clear()
+        row = self.speed_table.rowCount()
+        self.speed_table.insertRow(row)
+        self.speed_table.setItem(row, 0, QTableWidgetItem(""))
+
+    def remove_screen_speed(self):
+        row = self.speed_table.currentRow()
+        if row >= 0:
+            self.speed_table.removeRow(row)
+
+    def update_block_direction_visibility(self):
+        visible = self.block_type.currentData() in Bloqueo.TIPOS_CON_SENTIDO
+        self.block_preferred_label.setVisible(visible)
+        self.block_preferred_direction.setVisible(visible)
 
     def set_item(self, item):
         self.current_item = item
@@ -643,6 +783,17 @@ class ItemConfigPanel(QWidget):
         if isinstance(item, Dependencia):
             self.station_name_edit.setText(item.nombre)
             self.remote_edit.setText(item.remoto)
+        if isinstance(item, Bloqueo):
+            self.block_type.setCurrentIndex(max(0, self.block_type.findData(item.tipo_bloqueo)))
+            self.block_preferred_direction.setCurrentIndex(
+                max(0, self.block_preferred_direction.findData(item.sentido_preferente))
+            )
+            self.update_block_direction_visibility()
+            self.block_cvs_entrada.setCurrentIndex(
+                max(0, self.block_cvs_entrada.findData(item.cvs_entrada))
+            )
+            self.block_normalizacion_escape.setChecked(item.normalizacion_escape_automatica)
+            self.block_deslizamiento.setChecked(item.deslizamiento_bloqueo)
 
         if isinstance(item, (CvLineal, Aguja)) and self.side_combo is not None:
             index = self.side_combo.findData(item.lado.name if item.lado else "")
@@ -668,8 +819,20 @@ class ItemConfigPanel(QWidget):
                 checkbox.setChecked(code in item.focos)
             self.signal_route_start.setChecked(item.inicio_ruta)
             self.signal_route_end.setChecked(item.final_ruta)
-            self.speed_list.clear()
-            self.speed_list.addItems(item.aspectos_pantalla)
+            self.speed_table.setRowCount(0)
+            for aspect in item.aspectos_pantalla:
+                row = self.speed_table.rowCount()
+                self.speed_table.insertRow(row)
+                self.speed_table.setItem(row, 0, QTableWidgetItem(aspect))
+            self.previous_aspects.setRowCount(0)
+            for own, previous in item.aspecto_anterior_señal.items():
+                self.add_previous_aspect(own, previous)
+            self.itinerarios_desviada.setChecked(item.itinerarios_desviada)
+            self.proximity_table.setRowCount(0)
+            for cv_id in item.inicio_proximidad:
+                row = self.proximity_table.rowCount()
+                self.proximity_table.insertRow(row)
+                self.proximity_table.setItem(row, 0, QTableWidgetItem(cv_id))
 
     def apply_changes(self):
         item = self.current_item
@@ -692,13 +855,41 @@ class ItemConfigPanel(QWidget):
         side_value = self.side_combo.currentData() if self.side_combo is not None else ""
         side = Lado[side_value] if side_value else None
         focos = [code for code, checkbox in self.signal_lamps.items() if checkbox.isChecked()]
-        velocidades = [self.speed_list.item(i).text() for i in range(self.speed_list.count())] if self.speed_list else []
+        velocidades = []
+        if self.speed_table:
+            for row in range(self.speed_table.rowCount()):
+                value = self.speed_table.item(row, 0).text().strip().upper() if self.speed_table.item(row, 0) else ""
+                if not value or not (value.isdigit() or (value[0] in "ID" and value[1:].isdigit())):
+                    QMessageBox.warning(self, "Velocidad inválida", "Usa una velocidad como I60, D30 o 90.")
+                    return
+                if value in velocidades:
+                    QMessageBox.warning(self, "Velocidad repetida", "Esa velocidad ya está en la tabla.")
+                    return
+                velocidades.append(value)
         inicio_ruta = self.signal_route_start.isChecked() if self.signal_route_start else True
         final_ruta = self.signal_route_end.isChecked() if self.signal_route_end else True
         posicion_etiqueta = (self.signal_label_position.currentData()
                              if self.signal_label_position else "izquierda")
         posicion_automatismos = (self.signal_automation_position.currentData()
                                  if self.signal_automation_position else "superior_izquierda")
+        aspecto_anterior_señal = {}
+        if self.previous_aspects:
+            for row in range(self.previous_aspects.rowCount()):
+                own = self.previous_aspects.cellWidget(row, 0).currentData()
+                previous = self.previous_aspects.cellWidget(row, 1).currentData()
+                if own and previous:
+                    aspecto_anterior_señal[own] = previous
+        inicio_proximidad = []
+        if self.proximity_table:
+            for row in range(self.proximity_table.rowCount()):
+                cv_id = self.proximity_table.item(row, 0).text().strip() if self.proximity_table.item(row, 0) else ""
+                if not cv_id:
+                    QMessageBox.warning(self, "Inicio de proximidad inválido", "Cada fila debe contener un ID de sección.")
+                    return
+                if cv_id in inicio_proximidad:
+                    QMessageBox.warning(self, "Inicio de proximidad repetido", f"El ID {cv_id} aparece más de una vez.")
+                    return
+                inicio_proximidad.append(cv_id)
         cv_options = None
         if isinstance(item, CvLineal):
             try:
@@ -715,8 +906,18 @@ class ItemConfigPanel(QWidget):
             cv_options, position, inicio_ruta, final_ruta,
             posicion_etiqueta=posicion_etiqueta,
             posicion_automatismos=posicion_automatismos,
+            aspecto_anterior_señal=aspecto_anterior_señal,
+            itinerarios_desviada=self.itinerarios_desviada.isChecked() if self.itinerarios_desviada else False,
+            inicio_proximidad=inicio_proximidad,
             nombre=self.station_name_edit.text() if self.station_name_edit else None,
             remoto=self.remote_edit.text() if self.remote_edit else None,
+            tipo_bloqueo=self.block_type.currentData() if self.block_type else "BAU",
+            sentido_preferente=(self.block_preferred_direction.currentData()
+                                 if self.block_preferred_direction else "Emisor"),
+            cvs_entrada=self.block_cvs_entrada.currentData() if self.block_cvs_entrada else 1,
+            normalizacion_escape_automatica=(self.block_normalizacion_escape.isChecked()
+                                               if self.block_normalizacion_escape else False),
+            deslizamiento_bloqueo=self.block_deslizamiento.isChecked() if self.block_deslizamiento else True,
         )
 
 
@@ -812,6 +1013,11 @@ class GridView(QGraphicsView):
                     half_width = max(len(item.nombre) * 6, len(item.id.id_corto) * 5) + len(item.remoto) * 5 + 5
                     if (abs(point.x() - item.position.x) <= half_width + PICK_TOLERANCE
                             and -30 <= point.y() - item.position.y <= 16):
+                        hits.append((0, item))
+                elif isinstance(item, IGA):
+                    half_width = 11 * 21 + PICK_TOLERANCE
+                    if (abs(point.x() - item.position.x) <= half_width
+                            and abs(point.y() - item.position.y) <= 12 + PICK_TOLERANCE):
                         hits.append((0, item))
                 elif isinstance(item, Topera):
                     angle = item.rotation.angle
@@ -1096,6 +1302,12 @@ class GridView(QGraphicsView):
                                     Point(item.position.x - half_width, item.position.y - 30),
                                     Point(item.position.x + half_width, item.position.y + 16),
                                 ]
+                            elif isinstance(item, IGA):
+                                half_width = 11 * 21 + 10
+                                visible_points = [
+                                    Point(item.position.x - half_width, item.position.y - 10),
+                                    Point(item.position.x + half_width, item.position.y + 10),
+                                ]
                             elif isinstance(item, CvLineal):
                                 visible_points = [
                                     item.position + path_point.get_rotated(item.rotation)
@@ -1183,11 +1395,12 @@ class TrackEditor(QMainWindow):
         self.is_dirty = False
         self.grid_left = 0
         self.grid_right = COLS
+        self.grid_rows = ROWS
         self.scene = QGraphicsScene(self)
         self.scene.setSceneRect(
             self.grid_left * GRID_WIDTH, 0,
             (self.grid_right - self.grid_left) * GRID_WIDTH,
-            ROWS * GRID_HEIGHT,
+            self.grid_rows * GRID_HEIGHT,
         )
         self.grid_graphics = []
         self.view = GridView(self.scene, self)
@@ -1237,6 +1450,10 @@ class TrackEditor(QMainWindow):
         station_button = self.tool_buttons[-1][0]
         station_button.setText("EST")
         station_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly if hasattr(Qt, "ToolButtonStyle") else Qt.ToolButtonTextOnly)
+        self.add_tool(tools, "IGA", "iga", None)
+        iga_button = self.tool_buttons[-1][0]
+        iga_button.setText("IGA")
+        iga_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly if hasattr(Qt, "ToolButtonStyle") else Qt.ToolButtonTextOnly)
         tools.addStretch(1)
         tools = QHBoxLayout()
         tools_container.addLayout(tools)
@@ -2024,6 +2241,14 @@ class TrackEditor(QMainWindow):
             QMessageBox.warning(self, "Falta la dependencia", "Indica el nombre de la estación antes de añadir elementos.")
             self.dependency.setFocus()
             return
+        if kind == "iga":
+            if any(isinstance(item, IGA)
+                   for item in self.items_by_dependency.get(dependency, [])):
+                QMessageBox.warning(self, "IGA existente", "Esta dependencia ya tiene un elemento IGA.")
+                return
+            item = IGA(IdElemento("IGA", dependency), Point(scene_point.x(), scene_point.y()))
+            self.run_command(AddItemCommand(self, item))
+            return
         if kind == "dependencia":
             if any(isinstance(item, Dependencia)
                    for item in self.items_by_dependency.get(dependency, [])):
@@ -2733,7 +2958,7 @@ class TrackEditor(QMainWindow):
             item.position = center
             self.set_aguja_rotation(item, best_rotation)
 
-    def apply_item_configuration(self, item, short_id, cv_name, signal_type, side, focos=None, velocidades=None, cv_options=None, position=None, inicio_ruta=True, final_ruta=True, nombre=None, remoto=None, posicion_etiqueta="izquierda", posicion_automatismos="superior_izquierda"):
+    def apply_item_configuration(self, item, short_id, cv_name, signal_type, side, focos=None, velocidades=None, cv_options=None, position=None, inicio_ruta=True, final_ruta=True, nombre=None, remoto=None, posicion_etiqueta="izquierda", posicion_automatismos="superior_izquierda", aspecto_anterior_señal=None, itinerarios_desviada=False, inicio_proximidad=None, tipo_bloqueo="BAU", sentido_preferente="Emisor", cvs_entrada=1, normalizacion_escape_automatica=False, deslizamiento_bloqueo=True):
         if item is None:
             return False
         item_dependency = item.id.dep
@@ -2745,7 +2970,7 @@ class TrackEditor(QMainWindow):
             )
             return False
         try:
-            new_id = item.id if isinstance(item, Dependencia) else IdElemento(short_id, item_dependency)
+            new_id = item.id if isinstance(item, (Dependencia, IGA)) else IdElemento(short_id, item_dependency)
             new_cv = IdElemento(cv_name, item_dependency) if isinstance(item, Aguja) else None
         except ValueError as exc:
             QMessageBox.warning(self, "Identificador inválido", str(exc))
@@ -2776,9 +3001,18 @@ class TrackEditor(QMainWindow):
             new_state["final_ruta"] = final_ruta
             new_state["posicion_etiqueta"] = posicion_etiqueta
             new_state["posicion_automatismos"] = posicion_automatismos
+            new_state["aspecto_anterior_señal"] = dict(aspecto_anterior_señal or {})
+            new_state["itinerarios_desviada"] = itinerarios_desviada
+            new_state["inicio_proximidad"] = list(inicio_proximidad or [])
         elif isinstance(item, Dependencia):
             new_state["nombre"] = nombre or ""
             new_state["remoto"] = remoto or ""
+        elif isinstance(item, Bloqueo):
+            new_state["tipo_bloqueo"] = tipo_bloqueo
+            new_state["sentido_preferente"] = sentido_preferente
+            new_state["cvs_entrada"] = cvs_entrada
+            new_state["normalizacion_escape_automatica"] = normalizacion_escape_automatica
+            new_state["deslizamiento_bloqueo"] = deslizamiento_bloqueo
         self.run_command(EditItemCommand(self, item, new_state, f"Configurar {item.id.id}"))
         return True
 
@@ -3086,16 +3320,18 @@ class TrackEditor(QMainWindow):
     def _draw_cached_svg(self, item, items, color, *, labels_only=False):
         components = item.generate_svg_components(items)
         raster_scale = 3
+        canvas_width = 500 if isinstance(item, IGA) else 400
         pixmap_key = (id(components), color.name(), labels_only, raster_scale)
         pixmap = item._canvas_svg_pixmaps.get(pixmap_key)
         if pixmap is not None:
             graphic = self.scene.addPixmap(pixmap)
-            graphic.setPos(item.position.x - 200, item.position.y - 200)
+            graphic.setPos(item.position.x - canvas_width / 2, item.position.y - 200)
             graphic.setZValue(2 if labels_only else 1)
             self.item_graphics.append(graphic)
             return
         root = ElementTree.Element("{http://www.w3.org/2000/svg}svg", {
-            "viewBox": "-200 -200 400 400", "width": "400", "height": "400",
+            "viewBox": f"{-canvas_width / 2:g} -200 {canvas_width} 400",
+            "width": str(canvas_width), "height": "400",
         })
         defs = ElementTree.SubElement(root, "{http://www.w3.org/2000/svg}defs")
         symbol_groups = {}
@@ -3165,22 +3401,22 @@ class TrackEditor(QMainWindow):
                 pass
         svg_data = ElementTree.tostring(root, encoding="utf-8").replace(b"#222", color.name().encode())
         renderer = QSvgRenderer(QByteArray(svg_data))
-        pixmap = QPixmap(QSize(400 * raster_scale, 400 * raster_scale))
+        pixmap = QPixmap(QSize(canvas_width * raster_scale, 400 * raster_scale))
         pixmap.fill(Qt.GlobalColor.transparent if hasattr(Qt, "GlobalColor") else Qt.transparent)
         painter = QPainter(pixmap)
-        renderer.render(painter, QRectF(0, 0, 400 * raster_scale, 400 * raster_scale))
+        renderer.render(painter, QRectF(0, 0, canvas_width * raster_scale, 400 * raster_scale))
         painter.end()
         pixmap.setDevicePixelRatio(raster_scale)
         # Keep one raster per item so color changes don't accumulate large images.
         item._canvas_svg_pixmaps.clear()
         item._canvas_svg_pixmaps[pixmap_key] = pixmap
         graphic = self.scene.addPixmap(pixmap)
-        graphic.setPos(item.position.x - 200, item.position.y - 200)
+        graphic.setPos(item.position.x - canvas_width / 2, item.position.y - 200)
         graphic.setZValue(2 if labels_only else 1)
         self.item_graphics.append(graphic)
 
     def _update_grid_bounds(self):
-        old_bounds = (self.grid_left, self.grid_right)
+        old_bounds = (self.grid_left, self.grid_right, self.grid_rows)
         item_positions = [
             position
             for items in self.items_by_dependency.values()
@@ -3190,17 +3426,21 @@ class TrackEditor(QMainWindow):
         if item_positions:
             minimum_x = min(position.x for position in item_positions)
             maximum_x = max(position.x for position in item_positions)
+            maximum_y = max(position.y for position in item_positions)
             trigger_width = GRID_EXTENSION_TRIGGER * GRID_WIDTH
             if maximum_x >= self.grid_right * GRID_WIDTH - trigger_width:
                 self.grid_right += GRID_EXTENSION_CELLS
             if minimum_x <= self.grid_left * GRID_WIDTH + trigger_width:
                 self.grid_left -= GRID_EXTENSION_CELLS
+            trigger_height = GRID_EXTENSION_TRIGGER * GRID_HEIGHT
+            if maximum_y >= self.grid_rows * GRID_HEIGHT - trigger_height:
+                self.grid_rows += GRID_EXTENSION_CELLS
         self.scene.setSceneRect(
             self.grid_left * GRID_WIDTH, 0,
             (self.grid_right - self.grid_left) * GRID_WIDTH,
-            ROWS * GRID_HEIGHT,
+            self.grid_rows * GRID_HEIGHT,
         )
-        return (self.grid_left, self.grid_right) != old_bounds
+        return (self.grid_left, self.grid_right, self.grid_rows) != old_bounds
 
     def _draw_grid_lines(self):
         for graphic in getattr(self, "grid_graphics", []):
@@ -3211,10 +3451,10 @@ class TrackEditor(QMainWindow):
             self.grid_graphics.append(
                 self.scene.addLine(
                     col * GRID_WIDTH, 0,
-                    col * GRID_WIDTH, ROWS * GRID_HEIGHT, pen
+                    col * GRID_WIDTH, self.grid_rows * GRID_HEIGHT, pen
                 )
             )
-        for row in range(ROWS + 1):
+        for row in range(self.grid_rows + 1):
             self.grid_graphics.append(
                 self.scene.addLine(
                     self.grid_left * GRID_WIDTH, row * GRID_HEIGHT,
@@ -3228,6 +3468,10 @@ class TrackEditor(QMainWindow):
             return [position for position, _ in item.get_outs()]
         if isinstance(item, Dependencia):
             width = max(len(item.nombre) * 6, len(item.id.id_corto) * 5) + len(item.remoto) * 5 + 5
+            return [Point(item.position.x - width, item.position.y),
+                    Point(item.position.x + width, item.position.y)]
+        if isinstance(item, IGA):
+            width = 11 * 21 + 10
             return [Point(item.position.x - width, item.position.y),
                     Point(item.position.x + width, item.position.y)]
         return [item.position]

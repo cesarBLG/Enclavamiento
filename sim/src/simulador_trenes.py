@@ -158,6 +158,15 @@ def on_message(client, userdata, msg):
                 continue
             if cmd[0] == "T" and len(cmd) == 4:
                 trenes[cmd[1]] = tren(cmd[1], cmd[2], cmd[3])
+                def delayed_publish(idtren, idcv):
+                    time.sleep(2)
+                    client.publish("numerador", json.dumps({"Tren": idtren, "Id": idcv}))
+
+                threading.Thread(
+                    target=delayed_publish,
+                    args=(cmd[1], cmd[3]),
+                    daemon=True
+                ).start()
             elif cmd[0] == "D":
                 tr = trenes.pop(cmd[1])
                 secciones[tr.posicion].liberar_tren(tr.num)
@@ -189,6 +198,10 @@ for dep_id, dependencia in cfg_dependencias.items():
         secciones[full_id] = seccion(full_id, jsec)
         if jsec.get("Alias"):
             secciones[jsec["Alias"]] = secciones[full_id]
+        if jsec.get("Tipo") == "Aguja":
+            longitud_secciones[full_id] = 2
+        elif len(id) > 4:
+            longitud_secciones[full_id] = 10
 for dep_id, dependencia in cfg_dependencias.items():
     for id, jsig in dependencia["Señales"].items():
         full_id = f"{dep_id}:{id}"

@@ -20,6 +20,7 @@ class TipoElemento(Enum):
     SEÑAL = 5
     BLOQUEO = 6
     DEPENDENCIA = 7
+    IGA = 8
 
 class Lado(Enum):
     Par = 0
@@ -260,7 +261,8 @@ class Item:
                         "Señal": Señal.deserialize,
                         "Topera": Topera.deserialize,
                         "Bloqueo": Bloqueo.deserialize,
-                        "Dependencia": Dependencia.deserialize}
+                        "Dependencia": Dependencia.deserialize,
+                        "IGA": IGA.deserialize}
         kind = data.get("tipo")
         if kind not in constructors:
             raise ValueError(f"Tipo de elemento desconocido: {kind!r}.")
@@ -529,7 +531,9 @@ class Señal(Item):
                  focos=None, aspectos_pantalla=None,
                  inicio_ruta: bool = True, final_ruta: bool = True,
                  posicion_etiqueta: str = "izquierda",
-                 posicion_automatismos: str = "superior_izquierda"):
+                 posicion_automatismos: str = "superior_izquierda",
+                 aspecto_anterior_señal=None, itinerarios_desviada: bool = False,
+                 inicio_proximidad=None):
         super().__init__(id, TipoElemento.SEÑAL, position, rotation)
         self.tipo_señal = tipo
         self.offset_pie = float(offset_pie)
@@ -539,6 +543,9 @@ class Señal(Item):
         self.final_ruta = final_ruta
         self.posicion_etiqueta = posicion_etiqueta
         self.posicion_automatismos = posicion_automatismos
+        self.aspecto_anterior_señal = dict(aspecto_anterior_señal or {})
+        self.itinerarios_desviada = itinerarios_desviada
+        self.inicio_proximidad = list(inicio_proximidad or [])
 
     def get_outs(self):
         return [(self.position, self.rotation)]
@@ -552,7 +559,10 @@ class Señal(Item):
                 "inicio_ruta": self.inicio_ruta,
                 "final_ruta": self.final_ruta,
                 "posicion_etiqueta": self.posicion_etiqueta,
-                "posicion_automatismos": self.posicion_automatismos}
+                "posicion_automatismos": self.posicion_automatismos,
+                "aspecto_anterior_señal": self.aspecto_anterior_señal,
+                "itinerarios_desviada": self.itinerarios_desviada,
+                "inicio_proximidad": self.inicio_proximidad}
 
     @classmethod
     def deserialize(cls, data, dependency):
@@ -570,6 +580,9 @@ class Señal(Item):
         final_ruta = data.get("final_ruta", True)
         posicion_etiqueta = data.get("posicion_etiqueta", "izquierda")
         posicion_automatismos = data.get("posicion_automatismos", "superior_izquierda")
+        aspecto_anterior_señal = data.get("aspecto_anterior_señal", {})
+        itinerarios_desviada = data.get("itinerarios_desviada", False)
+        inicio_proximidad = data.get("inicio_proximidad", [])
         if posicion_automatismos in ("superior_derecha", "inferior_derecha"):
             posicion_automatismos = "derecha"
         if not isinstance(focos, list) or any(foco not in ("V", "R", "B", "Az", "A") for foco in focos):
@@ -578,13 +591,23 @@ class Señal(Item):
             raise ValueError(f"Velocidades de pantalla inválidas para {ident.id}.")
         if not isinstance(inicio_ruta, bool) or not isinstance(final_ruta, bool):
             raise ValueError(f"Opciones de ruta inválidas para {ident.id}.")
+        if not isinstance(aspecto_anterior_señal, dict) or any(
+            not isinstance(k, str) or not isinstance(v, str)
+            for k, v in aspecto_anterior_señal.items()
+        ):
+            raise ValueError(f"Aspecto anterior de señal inválido para {ident.id}.")
+        if not isinstance(itinerarios_desviada, bool):
+            raise ValueError(f"Itinerarios a desviada inválido para {ident.id}.")
+        if not isinstance(inicio_proximidad, list) or any(not isinstance(v, str) for v in inicio_proximidad):
+            raise ValueError(f"Inicio de proximidad inválido para {ident.id}.")
         if posicion_etiqueta not in ("izquierda", "derecha", "encima", "debajo"):
             raise ValueError(f"Posición de etiqueta inválida para {ident.id}.")
         annotation_positions = ("superior_izquierda", "inferior_izquierda", "derecha")
         if posicion_automatismos not in annotation_positions:
             raise ValueError(f"Posición de automatismos inválida para {ident.id}.")
         return cls(ident, position, signal_type, offset, rotation, focos, aspectos,
-                   inicio_ruta, final_ruta, posicion_etiqueta, posicion_automatismos)
+                   inicio_ruta, final_ruta, posicion_etiqueta, posicion_automatismos,
+                   aspecto_anterior_señal, itinerarios_desviada, inicio_proximidad)
 
 class Topera(Item):
     def __init__(self, id: IdElemento, position: Point, rotation: Angle = None):
@@ -603,9 +626,21 @@ class Topera(Item):
 
 
 class Bloqueo(Item):
-    def __init__(self, id: IdElemento, position: Point, rotation: Angle = None):
+    TIPOS = ("BAU", "BAD", "BAB", "BLAU", "BLAD", "BLAB")
+    TIPOS_CON_SENTIDO = ("BAD", "BAB", "BLAD", "BLAB")
+
+    def __init__(self, id: IdElemento, position: Point, rotation: Angle = None,
+                 tipo_bloqueo: str = "BAU", sentido_preferente: str = "Emisor",
+                 cvs_entrada: int = 1,
+                 normalizacion_escape_automatica: bool = False,
+                 deslizamiento_bloqueo: bool = True):
         super().__init__(id, TipoElemento.BLOQUEO, position, rotation)
         self.volteado = False
+        self.tipo_bloqueo = tipo_bloqueo
+        self.sentido_preferente = sentido_preferente
+        self.cvs_entrada = cvs_entrada
+        self.normalizacion_escape_automatica = normalizacion_escape_automatica
+        self.deslizamiento_bloqueo = deslizamiento_bloqueo
 
     def display_side(self):
         """Return the local normal-side sign for the visual stack."""
@@ -616,12 +651,32 @@ class Bloqueo(Item):
 
     def serialize(self):
         return {**super().serialize(), "tipo": "Bloqueo",
-            "volteado": self.volteado}
+            "volteado": self.volteado,
+            "tipo_bloqueo": self.tipo_bloqueo,
+            "sentido_preferente": self.sentido_preferente,
+            "cvs_entrada": self.cvs_entrada,
+            "normalizacion_escape_automatica": self.normalizacion_escape_automatica,
+            "deslizamiento_bloqueo": self.deslizamiento_bloqueo}
 
     @classmethod
     def deserialize(cls, data, dependency):
         ident, position, rotation = Item._base(data, dependency)
-        item = cls(ident, position, rotation)
+        tipo_bloqueo = data.get("tipo_bloqueo", "BAU")
+        sentido_preferente = data.get("sentido_preferente", "Emisor")
+        cvs_entrada = data.get("cvs_entrada", 1)
+        normalizacion_escape_automatica = data.get("normalizacion_escape_automatica", False)
+        deslizamiento_bloqueo = data.get("deslizamiento_bloqueo", True)
+        if tipo_bloqueo not in cls.TIPOS:
+            raise ValueError(f"Tipo de bloqueo inválido para {ident.id}.")
+        if sentido_preferente not in ("Emisor", "Receptor"):
+            raise ValueError(f"Sentido preferente inválido para {ident.id}.")
+        if isinstance(cvs_entrada, bool) or not isinstance(cvs_entrada, int) or cvs_entrada not in (0, 1, 2):
+            raise ValueError(f"Número de CVs de entrada inválido para {ident.id}.")
+        if not isinstance(normalizacion_escape_automatica, bool) or not isinstance(deslizamiento_bloqueo, bool):
+            raise ValueError(f"Opciones de bloqueo inválidas para {ident.id}.")
+        item = cls(ident, position, rotation, tipo_bloqueo, sentido_preferente,
+                   cvs_entrada, normalizacion_escape_automatica,
+                   deslizamiento_bloqueo)
         volteado = data.get("volteado", False)
         if not isinstance(volteado, bool):
             raise ValueError(f"Orientación visual inválida para {ident.id}.")
@@ -654,6 +709,20 @@ class Dependencia(Item):
         if not isinstance(nombre, str) or not isinstance(remoto, str):
             raise ValueError(f"Datos de estación inválidos para {ident.id}.")
         return cls(ident, position, nombre, remoto)
+
+
+class IGA(Item):
+    """Hilera de indicadores IGA asociada a una dependencia."""
+    def __init__(self, id: IdElemento, position: Point):
+        super().__init__(id, TipoElemento.IGA, position)
+
+    def serialize(self):
+        return {**super().serialize(), "tipo": "IGA"}
+
+    @classmethod
+    def deserialize(cls, data, dependency):
+        _, position, _ = Item._base(data, dependency)
+        return cls(IdElemento("IGA", dependency), position)
 
 def _validate_layout(dependencies):
     # Los elementos pueden compartir coordenadas o cruzarse; las relaciones de
