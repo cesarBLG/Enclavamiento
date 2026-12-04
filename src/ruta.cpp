@@ -94,7 +94,7 @@ ruta::ruta(const std::string &estacion, const json &j) : movimiento(estacion, j[
         if (it != señal_impls.end()) señales_fin.push_back(it->second);
     }
     if (j.contains("Bloqueo")) {
-        bloqueo_salida = id_elemento(j["Bloqueo"]);
+        bloqueo_salida = id_elemento::from_default_dep(j["Bloqueo"], full_id_destino.dependencia);
     } else if (destino->tipo == TipoDestino::Colateral && bloqueos.find(full_id_destino) != bloqueos.end()) {
         bloqueo_salida = full_id_destino;
     }
@@ -362,8 +362,8 @@ bool ruta::posible_establecer(bool msg)
                         if (señal != nullptr && sec->is_trayecto()) {
                             if (señal->tipo == TipoSeñal::Avanzada) {
                                 nodo_proximidad *n = ((señal_impl*)señal)->proximidad_señal.root.get();
-                                while (n && n->estado > 0) {
-                                    if (n->estado == 2 && !bloqueo_receptor) break;
+                                while (n && n->activo) {
+                                    if (n->zona == 2 && !bloqueo_receptor) break;
                                     if (n->seccion->get_ocupacion(n->siguiente, opp_lado(n->dir)) == EstadoCanton::Ocupado) {
                                         if (msg) log(id, "proximidad ocupada", LOG_DEBUG);
                                         return false;
@@ -468,8 +468,8 @@ void ruta::update()
         movimiento *ruta_actual = nullptr;
         señal_fundamental *sig = señal_inicio;
 
-        while (n && n->estado > 0 && (zona_proximidad == 0 || num_zonas_proximidad == 1)) {
-            if ((tipo == TipoMovimiento::Maniobra || tipo == TipoMovimiento::Rebase) && n->estado == 2) break;
+        while (n && n->activo && (zona_proximidad == 0 || num_zonas_proximidad == 1)) {
+            if ((tipo == TipoMovimiento::Maniobra || tipo == TipoMovimiento::Rebase) && n->zona == 2) break;
 
             seccion_via *prev = n->prev_activo != nullptr ? n->prev_activo->seccion : nullptr;
             if (sig != nullptr) {
@@ -514,15 +514,15 @@ void ruta::update()
                 if (it != estado_destinos_ruta.end() && it->second.supervisada && it->second.tipo == TipoMovimiento::Itinerario)
                     mov_activo = true;
             }
-            if (!mov_activo && n->estado == 2)
+            if (!mov_activo && n->zona == 2)
                 break;
 
             if (n->seccion->get_cv() != nullptr) {
-                if (n->estado > num_zonas_proximidad) num_zonas_proximidad = n->estado;
+                if (n->zona > num_zonas_proximidad) num_zonas_proximidad = n->zona;
                 if (n->seccion->get_cv()->get_state() != EstadoCV::Libre) {
                     if (zona_proximidad == 0) {
                         if (señal_inicio->proximidad_señal.forzar_zona_2 && mov_activo && (tipo == TipoMovimiento::Itinerario || (tipo == TipoMovimiento::Rebase && n->seccion->is_trayecto()))) zona_proximidad = 2;
-                        else zona_proximidad = n->estado;
+                        else zona_proximidad = n->zona;
                     }
                 }
             }
@@ -554,8 +554,8 @@ void ruta::update()
             movimiento *ruta_actual = nullptr;
             señal_fundamental *sig = señal_inicio;
 
-            while (n && n->estado > 0 && zona_ocupacion == 0) {
-                if ((tipo == TipoMovimiento::Maniobra || tipo == TipoMovimiento::Rebase) && n->estado == 2) break;
+            while (n && n->activo && zona_ocupacion == 0) {
+                if ((tipo == TipoMovimiento::Maniobra || tipo == TipoMovimiento::Rebase) && n->zona == 2) break;
                 
                 seccion_via *prev = n->prev_activo != nullptr ? n->prev_activo->seccion : nullptr;
                 if (sig != nullptr) {
@@ -588,7 +588,7 @@ void ruta::update()
                     }
                 }
 
-                if (n->estado == 2) {
+                if (n->zona == 2) {
                     bool cont = false;
                     if (ruta_actual != nullptr) {
                         if (n->seccion->is_asegurada(ruta_actual) && ruta_actual->tipo == TipoMovimiento::Itinerario)
@@ -618,7 +618,7 @@ void ruta::update()
                             ocupado = true;
                     }
                     if (ocupado) {
-                        zona_ocupacion = n->estado;
+                        zona_ocupacion = n->zona;
                         break;
                     }
                 }
@@ -822,7 +822,7 @@ void ruta::message_cv(const id_elemento &id, estado_cv ecv)
         bool proximidad_liberada = true;
         bool cambio_proximidad = false;
         nodo_proximidad *n = señal_inicio->proximidad_señal.root.get();
-        while (n && n->estado == 1) {
+        while (n && n->activo && n->zona == 1) {
             auto *cv = n->seccion->get_cv();
             if (cv != nullptr) {
                 if (cv->get_state() > EstadoCV::Prenormalizado) {

@@ -76,9 +76,11 @@ señal_fundamental_impl::señal_fundamental_impl(const id_elemento &id, const js
         if (clase == ClaseSeñal::Avanzada) {
             aspectos_disponibles.insert(Aspecto::ParadaDiferida);
             aspectos_disponibles.insert(Aspecto::ViaLibre);
-            aspectos_disponibles.insert(Aspecto::Precaucion);
+            aspectos_disponibles.insert(Aspecto::ViaLibreCondicional);
+            aspectos_disponibles.insert(Aspecto::PreanuncioParada);
             aspectos_disponibles.insert(Aspecto::AnuncioPrecaucion);
             aspectos_disponibles.insert(Aspecto::AnuncioParada);
+            aspectos_disponibles.insert(Aspecto::Precaucion);
             if (!aspectos_pantalla.empty()) aspectos_disponibles.insert(Aspecto::PreanuncioParada);
         } else if (tipo == TipoSeñal::Maniobra || tipo == TipoSeñal::Retroceso) {
             aspectos_disponibles.insert(Aspecto::IndicadoraDesviada);
@@ -95,9 +97,11 @@ señal_fundamental_impl::señal_fundamental_impl(const id_elemento &id, const js
                 aspectos_disponibles.insert(Aspecto::ParadaDiferida);
             }
             aspectos_disponibles.insert(Aspecto::ViaLibre);
-            aspectos_disponibles.insert(Aspecto::Precaucion);
+            aspectos_disponibles.insert(Aspecto::ViaLibreCondicional);
+            aspectos_disponibles.insert(Aspecto::PreanuncioParada);
             aspectos_disponibles.insert(Aspecto::AnuncioPrecaucion);
             aspectos_disponibles.insert(Aspecto::AnuncioParada);
+            aspectos_disponibles.insert(Aspecto::Precaucion);
             aspectos_disponibles.insert(Aspecto::ParadaSelectivaDestellos);
             aspectos_disponibles.insert(Aspecto::ParadaSelectiva);
             aspectos_disponibles.insert(Aspecto::Parada);
@@ -130,6 +134,7 @@ señal_fundamental_impl::señal_fundamental_impl(const id_elemento &id, const js
             else it++;
         }
     }
+    if (aspectos_pantalla.empty()) aspectos_disponibles.erase(Aspecto::PreanuncioParada);
     subscribe("signal/"+id_to_mqtt(id.id)+"/field_state");
 }
 señal_impl::señal_impl(const id_elemento &id, const json &j) : señal_fundamental_impl(id, j), seccion_prev(seccion->get_seccion_in(lado, pin).first), lado_prev(seccion->get_seccion_in(lado, pin).second), topic_inicio("signal/"+id_to_mqtt(id.id)+"/inicio")
@@ -774,9 +779,11 @@ RemotaSIG señal_fundamental_impl::get_estado_remota_sig()
         case Aspecto::ParadaSelectivaDestellos:
             r.SIG_IND = 3;
             break;
+        case Aspecto::ViaLibreCondicional:
         case Aspecto::Precaucion:
             r.SIG_IND = 12;
             break;
+        case Aspecto::PreanuncioParada:
         case Aspecto::AnuncioParada:
             r.SIG_IND = 8;
             break;
@@ -899,7 +906,7 @@ cv* señal_impl::get_cv_inicio()
     }
     return nullptr;
 }
-nodo_proximidad::nodo_proximidad(seccion_via *seccion, seccion_via *siguiente, Lado dir, const std::set<id_elemento> &cvs_inicio_proximidad) : seccion(seccion), siguiente(siguiente), dir(dir)
+nodo_proximidad::nodo_proximidad(seccion_via *seccion, seccion_via *siguiente, Lado dir, const std::set<id_elemento> &cvs_inicio_proximidad, int zona) : seccion(seccion), siguiente(siguiente), dir(dir), zona(zona)
 {
     if (cvs_inicio_proximidad.empty()) return;
     std::vector<std::pair<seccion_via *, Lado>> prev;
@@ -908,17 +915,19 @@ nodo_proximidad::nodo_proximidad(seccion_via *seccion, seccion_via *siguiente, L
     for (auto &[sec, l] : prev) {
         if (end && cvs_inicio_proximidad.find(sec->id_cv) == cvs_inicio_proximidad.end())
             continue;
-        prev_nodos.push_back(std::make_unique<nodo_proximidad>(sec, seccion, l, cvs_inicio_proximidad));
+        prev_nodos.push_back(std::make_unique<nodo_proximidad>(sec, seccion, l, cvs_inicio_proximidad, seccion->get_cv() == nullptr ? zona : 2));
     }
 }
-void nodo_proximidad::update(int estado)
+void nodo_proximidad::update(bool activo)
 {
+    if (!this->activo && !activo) return;
     prev_activo = nullptr;
-    this->estado = estado;
-    if (estado == 0) {
+    this->activo = activo;
+    if (!activo) {
         for (auto &n : prev_nodos) {
-            n->update(0);
+            n->update(false);
         }
+        return;
     }
     bool fallback = true;
     for (auto &n : prev_nodos) {
@@ -940,13 +949,13 @@ void nodo_proximidad::update(int estado)
         }
     }
     for (auto &n : prev_nodos) {
-        n->update(n.get() != prev_activo ? 0 : (estado == 1 && seccion->get_cv() == nullptr ? 1 : 2));
+        n->update(n.get() == prev_activo);
     }
 }
 proximidad::proximidad(señal_impl *señal_inicio, const std::set<id_elemento> &cvs_inicio_proximidad) : 
     señal_fin(señal_inicio),
     cvs_inicio_proximidad(cvs_inicio_proximidad),
-    root(señal_inicio->seccion_prev != nullptr ? std::make_unique<nodo_proximidad>(señal_inicio->seccion_prev, señal_inicio->seccion, señal_inicio->lado_prev, cvs_inicio_proximidad) : nullptr)
+    root(señal_inicio->seccion_prev != nullptr ? std::make_unique<nodo_proximidad>(señal_inicio->seccion_prev, señal_inicio->seccion, señal_inicio->lado_prev, cvs_inicio_proximidad, 1) : nullptr)
 {
 }
 void señal_avanzada_sin_parada::determinar_aspecto()

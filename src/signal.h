@@ -14,9 +14,10 @@ struct nodo_proximidad
     Lado dir;
     std::vector<std::unique_ptr<nodo_proximidad>> prev_nodos;
     nodo_proximidad *prev_activo = nullptr;
-    int estado = 0;
-    nodo_proximidad(seccion_via *seccion, seccion_via *siguiente, Lado dir, const std::set<id_elemento> &cvs_inicio_proximidad);
-    void update(int estado=0);
+    int zona;
+    bool activo=false;
+    nodo_proximidad(seccion_via *seccion, seccion_via *siguiente, Lado dir, const std::set<id_elemento> &cvs_inicio_proximidad, int zona);
+    void update(bool activo=false);
 };
 struct proximidad
 {
@@ -28,7 +29,7 @@ struct proximidad
     proximidad(señal_impl *señal_inicio, const std::set<id_elemento> &cvs_inicio_proximidad);
     void update()
     {
-        if (root != nullptr) root->update(1);
+        if (root != nullptr) root->update(true);
     }
 };
 struct señal

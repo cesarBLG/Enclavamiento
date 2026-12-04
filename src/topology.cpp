@@ -358,7 +358,7 @@ seccion_via* seccion_via::siguiente_seccion(int in, Lado &dir, bool usar_ruta_as
         out = active_outs[dir][in];
     }
     if (out < 0 || out >= siguientes_secciones[dir].size()) return nullptr;
-    auto p = siguientes_secciones[dir][out];
+    auto &p = siguientes_secciones[dir][out];
     if (p.invertir_paridad) dir = opp_lado(dir);
     if (p.id.id == "") return nullptr;
     return secciones[p.id];
@@ -387,7 +387,7 @@ void seccion_via::prev_secciones(seccion_via *next, Lado dir_fwd, std::vector<st
             if (s.find(out) == s.end())
                 continue;
         }
-        auto p = sig[in];
+        auto &p = sig[in];
         if (p.id.id == "") continue;
         secciones.push_back({::secciones[p.id], p.invertir_paridad ? lado : dir_fwd});
     }
@@ -398,7 +398,7 @@ int seccion_via::get_in(seccion_via* prev, Lado dir)
     Lado lado = opp_lado(dir);
     if (prev == nullptr && siguientes_secciones[lado].empty()) return 0;
     for (int i=0; i<siguientes_secciones[lado].size(); i++) {
-        auto p = siguientes_secciones[lado][i];
+        auto &p = siguientes_secciones[lado][i];
         if ((prev != nullptr && p.id == prev->id) || (i == 0 && siguientes_secciones[lado].size() == 1)) {
             return i;
         }
@@ -409,7 +409,7 @@ int seccion_via::get_out(seccion_via* next, Lado dir)
 {
     if (next == nullptr && siguientes_secciones[dir].empty()) return 0;
     for (int i=0; i<siguientes_secciones[dir].size(); i++) {
-        auto p = siguientes_secciones[dir][i];
+        auto &p = siguientes_secciones[dir][i];
         if ((next != nullptr && p.id == next->id) || (i == 0 && siguientes_secciones[dir].size() == 1)) {
             return i;
         }

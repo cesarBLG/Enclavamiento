@@ -38,6 +38,7 @@ void clear_timer(std::shared_ptr<timer> timer)
 {
     remove_timer_queue.insert(timer);
 }
+int64_t last_item_update;
 void event_loop()
 {
     while (running) {
@@ -56,7 +57,10 @@ void event_loop()
                 ++it;
             }
         }
-        loop_items();
+        if (now - last_item_update > 500) {
+            loop_items();
+            last_item_update = now;
+        }
 		loop_mqtt(wait_time);
 	};
 }

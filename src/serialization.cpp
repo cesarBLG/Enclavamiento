@@ -41,6 +41,7 @@ std::string to_string(Aspecto aspecto)
         case Aspecto::ParadaSelectivaDestellos: return "ParadaSelectivaDestellos";
         case Aspecto::Precaucion: return "Precaución";
         case Aspecto::AnuncioParada: return "AnuncioParada";
+        case Aspecto::PreanuncioParada: return "PreanuncioParada";
         case Aspecto::AnuncioPrecaucion: return "AnuncioPrecaución";
         case Aspecto::ViaLibreCondicional: return "VíaLibreCondicional";
         case Aspecto::ViaLibre: return "VíaLibre";
@@ -228,6 +229,7 @@ void from_json(const json &j, Aspecto &asp)
     if (j == "VíaLibre") asp = Aspecto::ViaLibre;
     else if (j == "VíaLibreCondicional") asp = Aspecto::ViaLibreCondicional;
     else if (j == "AnuncioPrecaución") asp = Aspecto::AnuncioPrecaucion;
+    else if (j == "PreanuncioParada") asp = Aspecto::PreanuncioParada;
     else if (j == "AnuncioParada") asp = Aspecto::AnuncioParada;
     else if (j == "Precaución") asp = Aspecto::Precaucion;
     else if (j == "ParadaSelectivaDestellos") asp = Aspecto::ParadaSelectivaDestellos;
