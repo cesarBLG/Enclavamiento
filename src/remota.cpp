@@ -2,8 +2,11 @@
 #include "nlohmann/json.hpp"
 #include "items.h"
 #include <set>
+#include <vector>
 using nlohmann::json;
-std::set<std::pair<std::string, id_elemento>> update_components;
+typedef std::pair<std::string, id_elemento> componente_remota;
+std::vector<componente_remota> update_components;
+std::set<componente_remota> update_components_set;
 std::map<id_elemento, json> sigs;
 std::map<id_elemento, json> imvs;
 std::map<id_elemento, json> fmvs;
@@ -11,7 +14,8 @@ std::map<id_elemento, json> mls;
 bool sendall = false;
 void remota_cambio_elemento(std::string tipo, const id_elemento &id)
 {
-    update_components.insert({tipo, id});
+    componente_remota comp(tipo, id);
+    if (update_components_set.insert(comp).second) update_components.push_back(comp);
 }
 void push(json &j, std::pair<ElementoRemota,id_elemento> comp, json j2)
 {
@@ -29,6 +33,23 @@ void send_remota(std::string tipo, const json &msg)
 void remota_sendall()
 {
     sendall = true;
+}
+bool push_seccion(json &j, seccion_via *sec)
+{
+    if (sec->tipo == TipoSeccion::Aguja) {
+        push(j, {ElementoRemota::AG, sec->id}, json(((aguja*)sec)->get_estado_remota()));
+    } else if (sec->tipo == TipoSeccion::Cruzamiento) {
+        push(j, {ElementoRemota::CVX, sec->id}, json(((cruzamiento*)sec)->get_estado_remota()));
+    } else {
+        if (cvs.find(sec->id_cv) != cvs.end() && dependencias.find(sec->id_cv.dependencia) == dependencias.end()) return false;
+        push(j, {ElementoRemota::CV, sec->id}, json(sec->get_estado_remota()));
+    }
+    return true;
+}
+void push_cv(json &j, cv_impl *cv)
+{
+    if (cv->tipo == TipoSeccion::Aguja)
+        push(j, {ElementoRemota::CVA, cv->id}, json(cv->get_estado_remota_agujas()));
 }
 RespuestaMando procesar_mando(const std::string &client, std::string payload, bool from_ctc);
 void handle_message_fec(const std::string client, const json &j)
@@ -108,56 +129,56 @@ void update_remota()
         if (sendall || r != mls[id]) push(j, {ElementoRemota::ML, id}, r);
         mls[id] = r;
     }
-    for (auto &[id, sec] : secciones) {
-        std::pair<std::string,id_elemento> comp1("sec", id);
-        std::pair<std::string,id_elemento> comp2("cv", sec->id_cv);
-        std::pair<std::string,id_elemento> comp3("blq", sec->bloqueo_asociado ? *sec->bloqueo_asociado : id_elemento(""));
-        if (sendall || update_components.find(comp1) != update_components.end() || update_components.find(comp2) != update_components.end() || update_components.find(comp3) != update_components.end()) {
-            if (sec->tipo == TipoSeccion::Aguja) {
-                push(j, {ElementoRemota::AG, id}, json(((aguja*)sec)->get_estado_remota()));
-                update_components.insert(comp2);
-            } else if (sec->tipo == TipoSeccion::Cruzamiento) {
-                push(j, {ElementoRemota::CVX, id}, json(((cruzamiento*)sec)->get_estado_remota()));
-            } else {
-                if (cvs.find(sec->id_cv) != cvs.end() && dependencias.find(sec->id_cv.dependencia) == dependencias.end()) continue;
-                push(j, {ElementoRemota::CV, id}, json(sec->get_estado_remota()));
+    if (sendall) {
+        for (auto &[id, sec] : secciones) push_seccion(j, sec);
+        for (auto &[id, cv] : cv_impls) push_cv(j, cv);
+        for (auto &[id, bloq] : bloqueos) push(j, {ElementoRemota::BLQ, id}, json(bloq->get_estado_remota()));
+        for (auto &[id, dep] : dependencias) {
+            push(j, {ElementoRemota::DEP, id_elemento(id, "DEP")}, json(dep->get_estado_remota()));
+            push(j, {ElementoRemota::IGA, id_elemento(id, "IGA")}, json(dep->get_estado_remota_iga()));
+        }
+        for (auto &[id, pn] : pns) push(j, {ElementoRemota::PN, id}, json(pn->get_estado_remota()));
+    } else if (!update_components.empty()) {
+        std::map<id_elemento, std::vector<seccion_via*>> secs_cv;
+        std::map<id_elemento, std::vector<seccion_via*>> secs_blq;
+        for (auto &[id, sec] : secciones) {
+            secs_cv[sec->id_cv].push_back(sec);
+            if (sec->bloqueo_asociado) secs_blq[*sec->bloqueo_asociado].push_back(sec);
+        }
+        std::set<id_elemento> secs_enviadas;
+        auto enviar_seccion = [&](seccion_via *sec) {
+            if (!secs_enviadas.insert(sec->id).second) return;
+            if (push_seccion(j, sec) && sec->tipo == TipoSeccion::Aguja) remota_cambio_elemento("cv", sec->id_cv);
+        };
+        for (size_t i = 0; i < update_components.size(); i++) {
+            auto &[tipo, id] = update_components[i];
+            if (tipo == "sec") {
+                auto it = secciones.find(id);
+                if (it != secciones.end()) enviar_seccion(it->second);
+            } else if (tipo == "cv") {
+                auto it = secs_cv.find(id);
+                if (it != secs_cv.end()) for (auto *sec : it->second) enviar_seccion(sec);
+                auto it2 = cv_impls.find(id);
+                if (it2 != cv_impls.end()) push_cv(j, it2->second);
+            } else if (tipo == "blq") {
+                auto it = secs_blq.find(id);
+                if (it != secs_blq.end()) for (auto *sec : it->second) enviar_seccion(sec);
+                auto it2 = bloqueos.find(id);
+                if (it2 != bloqueos.end()) push(j, {ElementoRemota::BLQ, id}, json(it2->second->get_estado_remota()));
+            } else if (tipo == "dep") {
+                auto it = dependencias.find(id.dependencia);
+                if (it != dependencias.end()) push(j, {ElementoRemota::DEP, id}, json(it->second->get_estado_remota()));
+            } else if (tipo == "iga") {
+                auto it = dependencias.find(id.dependencia);
+                if (it != dependencias.end()) push(j, {ElementoRemota::IGA, id}, json(it->second->get_estado_remota_iga()));
+            } else if (tipo == "pn") {
+                auto it = pns.find(id);
+                if (it != pns.end()) push(j, {ElementoRemota::PN, id}, json(it->second->get_estado_remota()));
             }
         }
     }
-    for (auto &[id, cv] : cv_impls) {
-        std::pair<std::string,id_elemento> comp("cv", id);
-        if (sendall || update_components.find(comp) != update_components.end()) {
-            if (cv->tipo == TipoSeccion::Aguja)
-                push(j, {ElementoRemota::CVA, id}, json(cv->get_estado_remota_agujas()));
-        }
-    }
-    for (auto &[id, bloq] : bloqueos) {
-        std::pair<std::string,id_elemento> comp("blq", bloq->id);
-        if (sendall || update_components.find(comp) != update_components.end()) {
-            auto eb = json(bloq->get_estado_remota());
-            push(j, {ElementoRemota::BLQ, id}, eb);
-        }
-    }
-    for (auto &[id, dep] : dependencias) {
-        std::pair<std::string,id_elemento> comp1("dep", id+":DEP");
-        std::pair<std::string,id_elemento> comp2("iga", id+":IGA");
-        if (sendall || update_components.find(comp1) != update_components.end()) {
-            auto r = json(dep->get_estado_remota());
-            push(j, {ElementoRemota::DEP, comp1.second}, r);
-        }
-        if (sendall || update_components.find(comp2) != update_components.end()) {
-            auto r = json(dep->get_estado_remota_iga());
-            push(j, {ElementoRemota::IGA, comp2.second}, r);
-        }
-    }
-    for (auto &[id, pn] : pns) {
-        std::pair<std::string,id_elemento> comp("pn", id);
-        if (sendall || update_components.find(comp) != update_components.end()) {
-            auto r = json(pn->get_estado_remota());
-            push(j, {ElementoRemota::PN, comp.second}, r);
-        }
-    }
     update_components.clear();
+    update_components_set.clear();
     if (!j.empty()) send_remota(sendall ? "EstadoCompleto" : "CambioEstado", j);
     sendall = false;
 }
