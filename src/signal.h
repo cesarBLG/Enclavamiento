@@ -23,7 +23,7 @@ struct proximidad
 {
     señal_impl *señal_fin;
     std::unique_ptr<nodo_proximidad> root;
-    std::set<id_elemento> cvs_inicio_proximidad;
+    std::set<id_elemento> secciones_inicio_proximidad;
     bool forzar_zona_2;
     proximidad() = default;
     proximidad(señal_impl *señal_inicio, const std::set<id_elemento> &cvs_inicio_proximidad);

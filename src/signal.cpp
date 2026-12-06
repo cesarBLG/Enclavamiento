@@ -906,16 +906,16 @@ cv* señal_impl::get_cv_inicio()
     }
     return nullptr;
 }
-nodo_proximidad::nodo_proximidad(seccion_via *seccion, seccion_via *siguiente, Lado dir, const std::set<id_elemento> &cvs_inicio_proximidad, int zona) : seccion(seccion), siguiente(siguiente), dir(dir), zona(zona)
+nodo_proximidad::nodo_proximidad(seccion_via *seccion, seccion_via *siguiente, Lado dir, const std::set<id_elemento> &secs_inicio_proximidad, int zona) : seccion(seccion), siguiente(siguiente), dir(dir), zona(zona)
 {
-    if (cvs_inicio_proximidad.empty()) return;
+    if (secs_inicio_proximidad.empty()) return;
     std::vector<std::pair<seccion_via *, Lado>> prev;
     seccion->prev_secciones(siguiente, dir, prev, false);
-    bool end = cvs_inicio_proximidad.find(seccion->id_cv) != cvs_inicio_proximidad.end();
+    bool end = secs_inicio_proximidad.find(seccion->id) != secs_inicio_proximidad.end();
     for (auto &[sec, l] : prev) {
-        if (end && cvs_inicio_proximidad.find(sec->id_cv) == cvs_inicio_proximidad.end())
+        if (end && secs_inicio_proximidad.find(sec->id) == secs_inicio_proximidad.end())
             continue;
-        prev_nodos.push_back(std::make_unique<nodo_proximidad>(sec, seccion, l, cvs_inicio_proximidad, seccion->get_cv() == nullptr ? zona : 2));
+        prev_nodos.push_back(std::make_unique<nodo_proximidad>(sec, seccion, l, secs_inicio_proximidad, seccion->get_cv() == nullptr ? zona : 2));
     }
 }
 void nodo_proximidad::update(bool activo)
@@ -952,10 +952,10 @@ void nodo_proximidad::update(bool activo)
         n->update(n.get() == prev_activo);
     }
 }
-proximidad::proximidad(señal_impl *señal_inicio, const std::set<id_elemento> &cvs_inicio_proximidad) : 
+proximidad::proximidad(señal_impl *señal_inicio, const std::set<id_elemento> &secs_inicio_proximidad) : 
     señal_fin(señal_inicio),
-    cvs_inicio_proximidad(cvs_inicio_proximidad),
-    root(señal_inicio->seccion_prev != nullptr ? std::make_unique<nodo_proximidad>(señal_inicio->seccion_prev, señal_inicio->seccion, señal_inicio->lado_prev, cvs_inicio_proximidad, 1) : nullptr)
+    secciones_inicio_proximidad(secs_inicio_proximidad),
+    root(señal_inicio->seccion_prev != nullptr ? std::make_unique<nodo_proximidad>(señal_inicio->seccion_prev, señal_inicio->seccion, señal_inicio->lado_prev, secs_inicio_proximidad, 1) : nullptr)
 {
 }
 void señal_avanzada_sin_parada::determinar_aspecto()
