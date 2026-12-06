@@ -151,6 +151,7 @@ ruta::ruta(const std::string &estacion, const json &j) : movimiento(estacion, j[
             prv = sec;
             sec = next;
             dir = sig_dir;
+            lado_bloqueo = dir;
         }
         while (sec != nullptr && prv != fin);
 
@@ -164,7 +165,6 @@ ruta::ruta(const std::string &estacion, const json &j) : movimiento(estacion, j[
         }
     }
     if (secciones.empty()) lado_bloqueo = lado;
-    else lado_bloqueo = *secciones.back().dir;
     if (j.contains("SeñalLiberación")) {
         señales.push_back(señal_impls[id_elemento::from_default_dep(j["SeñalLiberación"], estacion)]);
     }

@@ -37,12 +37,17 @@ movimiento_servicio_intermitente::movimiento_servicio_intermitente(const std::st
         secciones.push_back({::secciones[id_elemento::from_default_dep(id, estacion)], std::nullopt, {sec.first, sec.second}});
     }
 }
-dependencia::dependencia(const std::string id, const json &j) : id(id), mando_actual({false, "PLO_"+id, std::nullopt, false})
+dependencia::dependencia(const std::string id, const json &j) : id(id)
 {
     if (j.contains("ServicioIntermitente")) {
         auto &si = j["ServicioIntermitente"];
         cerrada = si.value("Activo", false);
         cfg_servicio_intermitente = si;
+    }
+    if (j.contains("MandoInicial")) {
+        mando_actual = j["MandoInicial"];
+    } else {
+        mando_actual = {false, "PLO_"+id, std::nullopt, false};
     }
 }
 void dependencia::update()
