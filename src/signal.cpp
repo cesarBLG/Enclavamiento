@@ -11,7 +11,6 @@ señal_fundamental::señal_fundamental(const id_elemento &id, const json &j, Cla
 señal_fundamental_impl::señal_fundamental_impl(const id_elemento &id, const json &j, ClaseSeñal clase_defecto) : señal_fundamental(id, j, clase_defecto), topic("signal/"+id_to_mqtt(id.id)+"/state")
 {
     if (j.contains("AspectoAnteriorSeñal")) {
-        auto &aspant = j["AspectoAnteriorSeñal"];
         for (auto &[asp1, asp2] : j["AspectoAnteriorSeñal"].items()) {
             aspectos_maximos_anterior_señal[id_elemento()][json(asp1)] = (aspecto_extendido)asp2;
         }
@@ -19,10 +18,16 @@ señal_fundamental_impl::señal_fundamental_impl(const id_elemento &id, const js
     if (aspectos_maximos_anterior_señal.empty())
         aspectos_maximos_anterior_señal[id_elemento()] = {};
     for (auto &[id, asps] : aspectos_maximos_anterior_señal) {
-        if (asps.empty())
-            asps[aspecto_extendido(Aspecto::ParadaDiferida)] = Aspecto::ViaLibre;
-        if (asps.upper_bound(aspecto_extendido(Aspecto::Parada)) == asps.begin()) {
-            asps[aspecto_extendido(Aspecto::Parada)] = clase == ClaseSeñal::Virtual ? Aspecto::ParadaSelectiva : Aspecto::AnuncioParada;
+        if (tipo == TipoSeñal::Retroceso && asps.empty()) {
+            asps[aspecto_extendido(Aspecto::Parada)] = Aspecto::Parada;
+            asps[aspecto_extendido(Aspecto::RebaseAutorizado)] = Aspecto::RebaseAutorizado;
+            asps[aspecto_extendido(Aspecto::IndicadoraDesviada)] = Aspecto::ViaLibre;
+        } else {
+            if (asps.empty())
+                asps[aspecto_extendido(Aspecto::ParadaDiferida)] = Aspecto::ViaLibre;
+            if (asps.upper_bound(aspecto_extendido(Aspecto::Parada)) == asps.begin()) {
+                asps[aspecto_extendido(Aspecto::Parada)] = clase == ClaseSeñal::Virtual ? Aspecto::ParadaSelectiva : Aspecto::AnuncioParada;
+            }
         }
     }
     if (j.contains("Aspectos")) aspectos_disponibles = j["Aspectos"].get<std::set<Aspecto>>();
@@ -80,7 +85,6 @@ señal_fundamental_impl::señal_fundamental_impl(const id_elemento &id, const js
             aspectos_disponibles.insert(Aspecto::PreanuncioParada);
             aspectos_disponibles.insert(Aspecto::AnuncioPrecaucion);
             aspectos_disponibles.insert(Aspecto::AnuncioParada);
-            aspectos_disponibles.insert(Aspecto::Precaucion);
             if (!aspectos_pantalla.empty()) aspectos_disponibles.insert(Aspecto::PreanuncioParada);
         } else if (tipo == TipoSeñal::Maniobra || tipo == TipoSeñal::Retroceso) {
             aspectos_disponibles.insert(Aspecto::IndicadoraDesviada);
@@ -134,7 +138,6 @@ señal_fundamental_impl::señal_fundamental_impl(const id_elemento &id, const js
             else it++;
         }
     }
-    if (aspectos_pantalla.empty()) aspectos_disponibles.erase(Aspecto::PreanuncioParada);
     subscribe("signal/"+id_to_mqtt(id.id)+"/field_state");
 }
 señal_impl::señal_impl(const id_elemento &id, const json &j) : señal_fundamental_impl(id, j), seccion_prev(seccion->get_seccion_in(lado, pin).first), lado_prev(seccion->get_seccion_in(lado, pin).second), topic_inicio("signal/"+id_to_mqtt(id.id)+"/inicio")
@@ -257,7 +260,9 @@ void señal_impl::determinar_aspecto()
         if (sec_act == seccion) break;
         if (sec_act != nullptr) sig_señal = sec_act->señal_inicio(dir, sec_prv);
     }
+    bool sig_señal_es_focos = sig_señal != sig_señal_focos;
     if (sig_señal != nullptr && sig_señal_focos == nullptr) {
+        sig_señal_es_focos = false;
         auto it = señales.find(sig_señal->id_señal_focos);
         if (it != señales.end()) sig_señal_focos = it->second;
         else if (sig_señal->id_señal_focos.id == "") sig_señal_focos = sig_señal;
@@ -267,9 +272,9 @@ void señal_impl::determinar_aspecto()
         aspecto_requerido_siguiente = sec_prv != nullptr && sec_prv->is_trayecto() ? Aspecto::ViaLibre : Aspecto::AnuncioParada;
     } else {
         aspecto_requerido_siguiente = Aspecto::ViaLibre;
-        if (sig_señal != nullptr)
+        if (sig_señal != nullptr && !sig_señal_es_focos)
             aspecto_requerido_siguiente = std::min(aspecto_requerido_siguiente, sig_señal->aspecto_maximo_anterior_señal);
-        if (sig_señal_focos != nullptr)
+        if (sig_señal_focos != nullptr && sig_señal_es_focos)
             aspecto_requerido_siguiente = std::min(aspecto_requerido_siguiente, sig_señal_focos->aspecto_maximo_anterior_señal);
     }
     // Condiciones que provocan el cierre de la señal en ruta de itinerario
@@ -325,8 +330,6 @@ void señal_impl::determinar_aspecto()
     } else {
         bloqueo_asociado_obj = nullptr;
     }
-    // Cerrar señal con el cantón ocupado en sentido contrario
-    cerrar_itinerario |= canton == EstadoCanton::Ocupado;
     // Cerrar señal si el CV de señal se ha ocupado recientemente
     cv *cv_inicio = get_cv_inicio();
     if (cv_inicio != nullptr && !cv_libre(cv_inicio->get_state()) && ultimo_paso != 0 && get_milliseconds() - ultimo_paso < espaciado_apertura)
@@ -963,6 +966,7 @@ void señal_avanzada_sin_parada::determinar_aspecto()
     seccion_via *sec_act = seccion;
     Lado dir = lado;
     int in = pin;
+    sig_señal = nullptr;
     while (sig_señal_focos == nullptr && sec_act != nullptr) {
         auto &avs = sec_act->lista_señales(lado, pin, ClaseSeñal::Avanzada);
         if (sec_act == seccion) {
@@ -990,6 +994,7 @@ void señal_avanzada_sin_parada::determinar_aspecto()
             auto it = señales.find(sig->id_señal_focos);
             if (it != señales.end()) sig_señal_focos = it->second;
             else if (sig->id_señal_focos.id == "") sig_señal_focos = sig;
+            sig_señal = sig;
             break;
         }
     }
@@ -1016,6 +1021,8 @@ void señal_avanzada_sin_parada::determinar_aspecto()
     // Propagar aspecto restrictivo a la señal anterior que ordene parada
     if (sig_señal_focos != nullptr && sig_señal_focos->aspecto_maximo_anterior_señal < aspecto)
         aspecto_maximo_anterior_señal = std::min(aspecto_maximo_anterior_señal, sig_señal_focos->aspecto_maximo_anterior_señal);
+    if (sig_señal != nullptr && sig_señal->aspecto_maximo_anterior_señal < aspecto)
+        aspecto_maximo_anterior_señal = std::min(aspecto_maximo_anterior_señal, sig_señal->aspecto_maximo_anterior_señal);
 }
 void señal_avanzada_sin_parada::update()
 {

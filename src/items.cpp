@@ -315,10 +315,15 @@ void handle_message(const std::string &topic, const std::string &payload)
     std::regex signalFieldStatePattern(R"(^signal/([a-zA-Z0-9_-]+/[a-zA-Z0-9_'-]+)/field_state$)");
     if (std::regex_match(topic, match, signalFieldStatePattern)) {
         id_elemento id = id_elemento(id_from_mqtt(match[1]));
-        auto it = señal_impls.find(id);
-        if (it != señal_impls.end()) {
+        auto it1 = señal_impls.find(id);
+        if (it1 != señal_impls.end()) {
             json j = json::parse(payload);
-            it->second->message_señal_campo(j == "desconexion" ? 0u : (unsigned int)j);
+            it1->second->message_señal_campo(j == "desconexion" ? 0u : (unsigned int)j);
+        }
+        auto it2 = avanzadas.find(id);
+        if (it2 != avanzadas.end()) {
+            json j = json::parse(payload);
+            it2->second->message_señal_campo(j == "desconexion" ? 0u : (unsigned int)j);
         }
         return;
     }
