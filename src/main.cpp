@@ -57,7 +57,7 @@ void event_loop()
                 ++it;
             }
         }
-        if (now - last_item_update > 500) {
+        if (now - last_item_update > 100) {
             loop_items();
             last_item_update = now;
         }
