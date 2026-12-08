@@ -171,7 +171,7 @@ public:
         }
         int pantalla = focos_mask>>(2*(int)FocoSeñal::Pantalla);
         for (int i=0; i<estado_pantalla.size(); i++) {
-            estado_pantalla[i] = pantalla == i - 1 ? EstadoFocoSeñal::Encendido : EstadoFocoSeñal::Apagado;
+            estado_pantalla[i] = pantalla == i + 1 ? EstadoFocoSeñal::Encendido : EstadoFocoSeñal::Apagado;
         }
         ultimo_cambio_focos_campo = get_milliseconds();
     }

@@ -102,7 +102,6 @@ señal_fundamental_impl::señal_fundamental_impl(const id_elemento &id, const js
             }
             aspectos_disponibles.insert(Aspecto::ViaLibre);
             aspectos_disponibles.insert(Aspecto::ViaLibreCondicional);
-            aspectos_disponibles.insert(Aspecto::PreanuncioParada);
             aspectos_disponibles.insert(Aspecto::AnuncioPrecaucion);
             aspectos_disponibles.insert(Aspecto::AnuncioParada);
             aspectos_disponibles.insert(Aspecto::Precaucion);

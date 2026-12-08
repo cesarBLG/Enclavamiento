@@ -569,6 +569,7 @@ void from_json(const json &j, parametros_predeterminados &params)
     params.combinaciones_focos[Aspecto::AnuncioPrecaucion].push_back({{FocoSeñal::V, EstadoFocoSeñal::Encendido}, {FocoSeñal::A, EstadoFocoSeñal::Encendido}});
     params.combinaciones_focos[Aspecto::Precaucion].push_back({{FocoSeñal::V, EstadoFocoSeñal::Intermitente}});
     params.combinaciones_focos[Aspecto::AnuncioParada].push_back({{FocoSeñal::A, EstadoFocoSeñal::Encendido}});
+    params.combinaciones_focos[Aspecto::PreanuncioParada].push_back({{FocoSeñal::A, EstadoFocoSeñal::Encendido}});
     params.combinaciones_focos[Aspecto::ParadaDiferida].push_back({{FocoSeñal::A, EstadoFocoSeñal::Encendido}, {FocoSeñal::R, EstadoFocoSeñal::Encendido}});
     params.combinaciones_focos[Aspecto::ParadaSelectivaDestellos].push_back({{FocoSeñal::Az, EstadoFocoSeñal::Intermitente}, {FocoSeñal::R, EstadoFocoSeñal::Encendido}});
     params.combinaciones_focos[Aspecto::ParadaSelectiva].push_back({{FocoSeñal::Az, EstadoFocoSeñal::Encendido}, {FocoSeñal::R, EstadoFocoSeñal::Encendido}});
