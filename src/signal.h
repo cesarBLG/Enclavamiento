@@ -177,6 +177,12 @@ public:
     }
     virtual RemotaSIG get_estado_remota_sig();
 };
+struct elemento_bañera
+{
+    seccion_via *seccion;
+    lados<int> outs;
+    Lado dir;
+};
 class señal_impl : public señal_fundamental_impl
 {
 public:
@@ -204,6 +210,7 @@ protected:
     int64_t inicio_aprec = 0;
     Aspecto aspecto_desviada = Aspecto::AnuncioParada;
     bool aprec_anterior = true;
+    std::map<id_elemento, std::vector<std::vector<elemento_bañera>>> bañeras;
 
     bool is_aspecto_disponible(aspecto_extendido asp);
 

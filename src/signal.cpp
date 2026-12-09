@@ -157,6 +157,26 @@ señal_impl::señal_impl(const id_elemento &id, const json &j) : señal_fundamen
     }
     proximidad_señal = proximidad(this, inicio_proximidad);
     proximidad_señal.forzar_zona_2 = j.value("ForzarZona2Proximidad", true);
+    // Itinerarios a vía de apartado y vuelta a vía general: por cada señal
+    // siguiente, posiciones de aparatos con las que se vuelve a la vía directa
+    if (j.contains("Bañeras")) {
+        for (auto &[id_sig, jrutas] : j["Bañeras"].items()) {
+            auto &rutas = bañeras[id_elemento::from_default_dep(id_sig, id.dependencia)];
+            for (auto &jruta : jrutas) {
+                std::vector<elemento_bañera> ruta;
+                bool valida = true;
+                for (auto &jel : jruta) {
+                    auto it = secciones.find(id_elemento::from_default_dep(jel["Sección"], id.dependencia));
+                    if (it == secciones.end()) {
+                        valida = false;
+                        break;
+                    }
+                    ruta.push_back({it->second, jel["Pines"].get<lados<int>>(), jel["Lado"].get<Lado>()});
+                }
+                if (valida) rutas.push_back(ruta);
+            }
+        }
+    }
     if (j.contains("Deslizamiento")) {
         auto *d = new ruta_deslizamiento(this, j["Deslizamiento"]);
         deslizamientos[TipoMovimiento::Itinerario] = d;
@@ -393,6 +413,25 @@ void señal_impl::determinar_aspecto()
                         posible = false;
                     }
                 } else {
+                    // Itinerarios a vía de apartado y vuelta a vía general
+                    if (sig_señal_focos != nullptr) {
+                        auto it = bañeras.find(sig_señal_focos->id);
+                        if (it != bañeras.end()) {
+                            for (auto &rutas : it->second) {
+                                bool aligned = true;
+                                for (auto &el : rutas) {
+                                    if (el.seccion->get_active_out(el.outs[opp_lado(el.dir)], el.dir) != el.outs[el.dir]) {
+                                        aligned = false;
+                                        break;
+                                    }
+                                }
+                                if (aligned) {
+                                    posible = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
                     // Resto de casos
                     if (aspecto == Aspecto::AnuncioPrecaucion) {
                         if ((fin_itinerario && aprec_anterior_reconocido != ReconocimientoAnuncioPrecaucion::Reconocido) || aprec_anterior_reconocido == ReconocimientoAnuncioPrecaucion::PerdidaReconocimiento)
