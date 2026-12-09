@@ -211,6 +211,23 @@ def generar(dependencia_id, dependencia, inicios, destinos, tipos, params_ruta=N
     return rutas
 
 
+def señales_liberacion(dependencia_id, dependencia):
+    """Salidas que protegen directamente el primer CV de trayecto de un
+    Bloqueo, sin agujas entre ellas y el trayecto. Ninguna ruta parte de
+    ellas ni termina en ellas: son la SeñalLiberación de las rutas hacia el
+    bloqueo. Su Sección puede ser de la dependencia vecina (no controlada).
+    """
+    primeros = {
+        referencia_id(b["CVs"][0], dependencia_id)
+        for b in dependencia.get("Bloqueos", []) if b.get("CVs")
+    }
+    return {
+        sid for sid, s in dependencia.get("Señales", {}).items()
+        if s.get("Tipo") == "Salida"
+        and referencia_id(s.get("Sección"), dependencia_id) in primeros
+    }
+
+
 def generar_automaticas(dependencia_id, dependencia, dependencias=None):
     """Genera rutas sencillas según las señales y conexiones de la dependencia."""
     dependencias = dependencias or {dependencia_id: dependencia}
@@ -218,6 +235,7 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
     destinos_cfg = dependencia.get("DestinosRuta", {})
     secciones = dependencia.get("Secciones", {})
     resultado, vistos = [], set()
+    liberacion = señales_liberacion(dependencia_id, dependencia)
 
     def nombre_seccion(ref):
         dep, ident = ref.split(":", 1)
@@ -292,8 +310,13 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
                 cola.append((siguiente, dir_next, nuevo_camino))
         return encontrados
 
-    def recorrido_bloqueo(inicio, secciones_objetivo, lado_bloqueo):
-        """Alcanza secciones objetivo sin atravesar otra Salida."""
+    def recorrido_bloqueo(inicio, secciones_objetivo, lado_bloqueo, admite_origen=False):
+        """Alcanza secciones objetivo sin atravesar otra Salida.
+
+        Con admite_origen, la sección de la señal de inicio también puede ser
+        el fin: la Salida está en la misma sección (p. ej. la aguja) que la
+        Entrada o Retroceso que protege el primer CV del bloqueo.
+        """
         sig = señales[inicio]
         origen = referencia_id(sig.get("Sección"), dependencia_id)
         direccion = sig.get("Lado")
@@ -314,7 +337,7 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
             if actual != origen and camino:
                 señales_salida = [
                     s for sid, s in señales.items()
-                    if sid != inicio and s.get("Tipo") == "Salida"
+                    if sid != inicio and s.get("Tipo") == "Salida" and sid not in liberacion
                     and referencia_id(s.get("Sección"), dependencia_id) == actual
                     and s.get("Lado") == dir_actual
                     and any(
@@ -327,7 +350,8 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
                 ]
                 if señales_salida:
                     continue
-            if actual in secciones_objetivo and actual != origen and dir_actual == lado_bloqueo:
+            if (actual in secciones_objetivo and (admite_origen or actual != origen)
+                    and dir_actual == lado_bloqueo):
                 encontrados.append((actual, dir_actual, nuevo_camino))
                 continue
             seccion = dependencias[dep_act].get("Secciones", {}).get(id_act, {})
@@ -379,7 +403,55 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
             direccion = siguiente_direccion
         return False
 
-    def agregar(inicio, destino, fin, tipo, bloqueo=None, camino=None):
+    def señal_liberacion(fin, direccion, siguiente=None):
+        """Señal situada en la sección siguiente a fin, en el pin que la une con fin.
+
+        Se buscan las señales de la sección siguiente orientadas en el sentido
+        de la ruta cuyo Pin es el que conecta con fin. Si se indica siguiente
+        (y es vecina de fin en ese sentido), solo se considera esa sección;
+        útil cuando fin es una aguja con varias salidas.
+        """
+        dep_fin, id_fin = fin.split(":", 1)
+        seccion = dependencias.get(dep_fin, {}).get("Secciones", {}).get(id_fin, {})
+        salidas = conexiones_seccion(seccion, direccion, dep_fin)
+        if any(vecino == siguiente for vecino, _ in salidas):
+            salidas = [(v, p) for v, p in salidas if v == siguiente]
+        refs = connections_by_side(seccion, dep_fin)[direccion]
+        candidatas = []
+        for vecino, pin_salida in salidas:
+            ref = refs[pin_salida] if pin_salida < len(refs) else None
+            invierte = ref.get("InvertirParidad", False) if isinstance(ref, dict) else False
+            dir_sig = ("Par" if direccion == "Impar" else "Impar") if invierte else direccion
+            dep_sig, id_sig = vecino.split(":", 1)
+            dep_datos = dependencias.get(dep_sig, {})
+            entradas = conexiones_seccion(
+                dep_datos.get("Secciones", {}).get(id_sig, {}),
+                "Par" if dir_sig == "Impar" else "Impar",
+                dep_sig,
+            )
+            pines = {pin for v, pin in entradas if v == fin}
+            # Las de la dependencia de la sección, y las de esta dependencia
+            # sobre una sección de la vecina (salida en el límite).
+            fuentes = [(dep_sig, dep_datos.get("Señales", {}))]
+            if dep_sig != dependencia_id:
+                fuentes.append((dependencia_id, señales))
+            for dep_señal, señales_dep in fuentes:
+                for sid, sig in señales_dep.items():
+                    if (
+                        referencia_id(sig.get("Sección"), dep_señal) == vecino
+                        and sig.get("Lado") == dir_sig
+                        and sig.get("Pin", 0) in pines
+                    ):
+                        candidatas.append(sid if dep_señal == dependencia_id else f"{dep_señal}:{sid}")
+        if len(candidatas) > 1:
+            print(
+                f"Aviso: varias señales protegen la sección siguiente a {nombre_seccion(fin)}: "
+                f"{', '.join(candidatas)}; se usa {candidatas[0]} como SeñalLiberación",
+                file=sys.stderr,
+            )
+        return candidatas[0] if candidatas else None
+
+    def agregar(inicio, destino, fin, tipo, bloqueo=None, camino=None, liberacion=None):
         clave = (inicio, tipo, destino, fin)
         if clave in vistos:
             return
@@ -395,21 +467,29 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
             ruta["PosiciónAparatos"] = posiciones
         if bloqueo:
             ruta["Bloqueo"] = bloqueo
-        if obtener_seccion(fin).get("Tipo") == "Estacionamiento":
+        if liberacion:
+            ruta["SeñalLiberación"] = liberacion
+        if obtener_seccion(fin).get("Estacionamiento"):
             ruta["DiferímetroDeslizamiento"] = {}
         resultado.append(ruta)
         vistos.add(clave)
 
+    # Las Retroceso y Maniobra inician maniobras hasta la señal siguiente;
+    # sin Retroceso, también las Entradas.
     retrocesos = [sid for sid, s in señales.items() if s.get("Tipo") == "Retroceso"]
-    fuentes_maniobra = retrocesos or [sid for sid, s in señales.items() if s.get("Tipo") == "Entrada"]
+    fuentes_maniobra = (retrocesos or [sid for sid, s in señales.items() if s.get("Tipo") == "Entrada"]) + [
+        sid for sid, s in señales.items() if s.get("Tipo") == "Maniobra"
+    ]
     destinos_maniobra = {"Entrada", "Retroceso", "Maniobra", "Salida", "Topera"}
     for inicio, señal in señales.items():
+        if inicio in liberacion:
+            continue
         tipo_inicio = señal.get("Tipo")
         alcanzables_itinerario = recorrido(inicio, {"Entrada", "Salida", "Topera"})
         alcanzables_maniobra = recorrido(inicio, destinos_maniobra)
         if tipo_inicio in ("Entrada", "Salida"):
             for sid, seccion, camino in alcanzables_itinerario:
-                if señales[sid].get("Tipo") in ("Entrada", "Salida", "Topera") and sid in destinos_cfg:
+                if señales[sid].get("Tipo") in ("Entrada", "Salida", "Topera") and sid in destinos_cfg and sid not in liberacion:
                     if len(camino) > 1:
                         fin = nombre_seccion(camino[-2])
                         camino_ruta = camino[:-1]
@@ -418,11 +498,17 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
                             agregar(inicio, sid, fin, "Maniobra", camino=camino_ruta)
         if inicio in fuentes_maniobra:
             for sid, seccion, camino in alcanzables_maniobra:
-                if señales[sid].get("Tipo") in destinos_maniobra and sid in destinos_cfg:
+                if señales[sid].get("Tipo") in destinos_maniobra and sid in destinos_cfg and sid not in liberacion:
                     if len(camino) > 1:
                         agregar(inicio, sid, nombre_seccion(camino[-2]), "Maniobra", camino=camino[:-1])
 
-        if tipo_inicio != "Salida":
+        # Una Entrada también inicia rutas hacia un bloqueo cuando no hay
+        # ninguna Salida entre ella y el bloqueo (p. ej. una bifurcación):
+        # recorrido_bloqueo no atraviesa Salidas, así que en una estación
+        # normal el camino desde la Entrada se corta en su Salida.
+        # Una Maniobra también sale a un bloqueo, solo en maniobra, cuando una
+        # Entrada o Retroceso en sentido contrario protege la estación de él.
+        if tipo_inicio not in ("Salida", "Entrada", "Maniobra"):
             continue
         for bloqueo in dependencia.get("Bloqueos", []):
             bloq_id = bloqueo.get("Colateral")
@@ -442,13 +528,15 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
             # bloqueo::bloqueo asocia señal_entrada usando CVs[0] y Lado.
             # El itinerario termina en la sección donde está esa señal.
             cv_entrada = cvs[0] if cvs else None
+            # Sin Entrada (p. ej. una contravía protegida solo por una señal de
+            # retroceso), el itinerario termina en la Retroceso que protege CVs[0].
             señales_entrada = [
-                s for s in señales.values()
-                if s.get("Tipo") == "Entrada" and seccion_protegida(s) == cv_entrada
+                s for tipo in ("Entrada", "Retroceso") for s in señales.values()
+                if s.get("Tipo") == tipo and seccion_protegida(s) == cv_entrada
             ]
             if cv_entrada is None or not señales_entrada:
                 print(
-                    f"Aviso: no se encuentra la Entrada que protege el primer CV del Bloqueo {bloqueo_id}",
+                    f"Aviso: no se encuentra la Entrada (ni Retroceso) que protege el primer CV del Bloqueo {bloqueo_id}",
                     file=sys.stderr,
                 )
                 continue
@@ -461,8 +549,22 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
                 and (protegida := seccion_protegida(s)) is not None
             }
             # Itinerario: termina en la Sección de la Entrada asociada al bloqueo.
-            for sec, _, camino in recorrido_bloqueo(inicio, {seccion_entrada}, bloqueo.get("Lado")):
-                agregar(inicio, bloqueo_id, nombre_seccion(sec), "Itinerario", bloqueo_id, camino)
+            # Si la paridad cambia entre el trayecto y la estación (conexión con
+            # InvertirParidad), la Sección de la Entrada se recorre en el sentido
+            # opuesto al Lado del bloqueo.
+            lado_entrada = bloqueo.get("Lado")
+            if lado_entrada in ("Par", "Impar"):
+                dep_cv = cv_entrada.split(":", 1)[0]
+                hacia_estacion = "Par" if lado_entrada == "Impar" else "Impar"
+                if any(ref and ref.get("InvertirParidad", False) and ref.get("Id") == seccion_entrada
+                       for ref in connections_by_side(obtener_seccion(cv_entrada), dep_cv)[hacia_estacion]):
+                    lado_entrada = hacia_estacion
+            for sec, dir_fin, camino in (recorrido_bloqueo(inicio, {seccion_entrada}, lado_entrada, admite_origen=True)
+                                         if tipo_inicio != "Maniobra" else []):
+                agregar(
+                    inicio, bloqueo_id, nombre_seccion(sec), "Itinerario", bloqueo_id, camino,
+                    liberacion=señal_liberacion(sec, dir_fin, cv_entrada),
+                )
 
             # Maniobra: conserva el límite en CVs[0] (seccionprev de Entrada),
             # salvo que haya un Retroceso previo alcanzable en ese trayecto.
@@ -480,7 +582,7 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
     # Los itinerarios a estacionamiento reciben su rebase equivalente.
     for ruta in list(resultado):
         fin_dep, fin_id = ruta["SecciónFin"].split(":", 1) if ":" in ruta["SecciónFin"] else (dependencia_id, ruta["SecciónFin"])
-        if ruta["Tipo"] == "Itinerario" and dependencias.get(fin_dep, {}).get("Secciones", {}).get(fin_id, {}).get("Tipo") == "Estacionamiento":
+        if ruta["Tipo"] == "Itinerario" and dependencias.get(fin_dep, {}).get("Secciones", {}).get(fin_id, {}).get("Estacionamiento"):
             agregar(ruta["Inicio"], ruta["Destino"], ruta["SecciónFin"], "Rebase")
     return resultado
 
@@ -493,7 +595,7 @@ def avisar_reglas(dependencia):
     for ruta in dependencia.get("Rutas", []):
         fin = ruta.get("SecciónFin")
         fin_local = fin.split(":", 1)[-1] if isinstance(fin, str) else fin
-        if secciones.get(fin_local, {}).get("Tipo") == "Estacionamiento" and ruta.get("Tipo") in ("Maniobra", "Rebase") and "DiferímetroDeslizamiento" not in ruta:
+        if secciones.get(fin_local, {}).get("Estacionamiento") and ruta.get("Tipo") in ("Maniobra", "Rebase") and "DiferímetroDeslizamiento" not in ruta:
             print(f"Aviso: ruta {ruta.get('Inicio')}→{ruta.get('Destino')} termina en Estacionamiento sin DiferímetroDeslizamiento", file=sys.stderr)
         if señales.get(ruta.get("Inicio"), {}).get("Tipo") == "Salida" and ruta.get("Tipo") in ("Itinerario", "Maniobra") and ruta.get("Destino") not in bloqueos:
             print(f"Aviso: ruta de salida {ruta.get('Inicio')} ({ruta.get('Tipo')}) no termina en un Bloqueo", file=sys.stderr)

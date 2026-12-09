@@ -602,7 +602,8 @@ class Señal(Item):
             raise ValueError(f"Inicio de proximidad inválido para {ident.id}.")
         if posicion_etiqueta not in ("izquierda", "derecha", "encima", "debajo"):
             raise ValueError(f"Posición de etiqueta inválida para {ident.id}.")
-        annotation_positions = ("superior_izquierda", "inferior_izquierda", "derecha")
+        annotation_positions = ("superior_izquierda", "inferior_izquierda", "derecha",
+                                "superior", "inferior")
         if posicion_automatismos not in annotation_positions:
             raise ValueError(f"Posición de automatismos inválida para {ident.id}.")
         return cls(ident, position, signal_type, offset, rotation, focos, aspectos,

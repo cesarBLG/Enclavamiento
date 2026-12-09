@@ -1,7 +1,9 @@
 """Exporta el grafo geométrico de vías al formato de enclavamiento."""
 
 from typing import List
-from items import Item, Aguja, Cruzamiento, CvLineal, Lado, Señal, SeccionVia, Bloqueo, Topera, TipoSeñal
+from items import Item, Aguja, Cruzamiento, CvLineal, Lado, Señal, SeccionVia, Bloqueo, Topera
+from proximidad import calcular_proximidades
+from banera import calcular_bañeras
 
 def conectados(first, second):
     p1, a1 = first
@@ -135,7 +137,6 @@ def generar_config_ence(itemlist: List[Item]):
         return config.setdefault(dep, {}).setdefault(kind, [])
 
     señales = {}
-    señales_xref = {}
     for item in itemlist:
         if isinstance(item, Señal):
             for sec in secciones:
@@ -145,72 +146,10 @@ def generar_config_ence(itemlist: List[Item]):
                         if section is None or lado is None:
                             continue
                         señales[item] = (section, pin, lado)
-                        señales_xref[(section, pin, lado)] = item
                         break
                 else:
                     continue
                 break
-
-    def compute_protecting_signals(sec: SeccionVia, out0: int):
-        prev_signals = []
-        lado = lado_out(sec, out0)
-        outs = sec.get_oriented_connections(lado == sec.lado)
-        for i, out in enumerate(outs):
-            if not (min(out, out0), max(out, out0)) in sec.get_connections():
-                continue
-            señal = señales_xref.get((sec, i, lado))
-            if señal is not None and señal.tipo_señal not in [TipoSeñal.Retroceso, TipoSeñal.Maniobra]:
-                prev_signals.append(señal)
-                continue
-            sec2, out2 = conexiones[sec][out]
-            if sec2 is None or sec2.lado is None:
-                continue
-            prev_signals += compute_protecting_signals(sec2, out2)
-        return prev_signals
-    def get_inicio_proximidad(señal, asp1=0, asp2=14):
-        aspectos = [
-            "Parada",
-            "RebaseAutorizado",
-            "IndicadoraDesviada",
-            "IndicadoraDirecta",
-            "MovimientoAutorizado",
-            "RebaseAutorizadoDestellos",
-            "ParadaSelectiva",
-            "ParadaSelectivaDestellos",
-            "Precaución",
-            "ParadaDiferida",
-            "AnuncioParada",
-            "AnuncioPrecaucion",
-            "PreanuncioParada",
-            "VíaLibreCondicional",
-            "VíaLibre",
-        ]
-        if señal.aspecto_anterior_señal:
-            asp_table = señal.aspecto_anterior_señal
-        else:
-            asp_table = {"Parada": "AnuncioParada", "AnuncioParada": "VíaLibre"}
-        asp_table = [(aspectos.index(k), aspectos.index(v)) for k, v in asp_table.items()]
-        asp_table.sort(key=lambda x: x[0])
-        def get_prev(asp):
-            prev = aspectos.index("AnuncioParada")
-            for (k, v) in asp_table:
-                if k <= asp:
-                    prev = v
-            return prev
-
-        asp1 = get_prev(asp1)
-        asp2 = get_prev(asp2)
-        sec, pin, lado = señales[señal]
-        out = sec.get_oriented_connections(lado == sec.lado)[pin]
-        sec2, out2 = conexiones[sec][out]
-        if sec2 is None:
-            return []
-        if asp1 >= asp2:
-            return [sec2.id.id]
-        prox = []
-        for signal in compute_protecting_signals(sec2, out2):
-            prox += get_inicio_proximidad(signal, asp1, asp2)
-        return prox
 
     for item in itemlist:
         if isinstance(item, Señal):
@@ -236,10 +175,6 @@ def generar_config_ence(itemlist: List[Item]):
                     signal_config["ItinerariosDesviada"] = True
                 if item.inicio_proximidad:
                     signal_config["InicioProximidad"] = list(item.inicio_proximidad)
-                elif item.tipo_señal not in [TipoSeñal.Retroceso, TipoSeñal.Maniobra]:
-                    prox = get_inicio_proximidad(item)
-                    if len(prox) > 0:
-                        signal_config["InicioProximidad"] = prox
             if item.final_ruta:
                 get_config(item.id.dep, "DestinosRuta")[item.id.id_corto] = {"Tipo": "Señal"}
         elif isinstance(item, CvLineal):
@@ -323,4 +258,7 @@ def generar_config_ence(itemlist: List[Item]):
                         bloqueo_config["NormalizaciónEscapeAutomática"] = item.normalizacion_escape_automatica
                         bloqueo_config["Deslizamiento"] = item.deslizamiento_bloqueo
                         get_config_list(item.id.dep, "Bloqueos").append(bloqueo_config)
+    # Las proximidades no definidas a mano se calculan sobre la configuración.
+    calcular_proximidades(config, sobrescribir=False)
+    calcular_bañeras(config)
     return config

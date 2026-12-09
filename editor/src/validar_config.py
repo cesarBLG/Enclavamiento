@@ -12,9 +12,9 @@ import json
 import sys
 from pathlib import Path
 try:
-    from topology import connections_by_side, local_connection_id
+    from topology import connections_by_side, local_connection_id, normalize_connection
 except ImportError:
-    from editor.src.topology import connections_by_side, local_connection_id
+    from editor.src.topology import connections_by_side, local_connection_id, normalize_connection
 
 
 # --------------------------------------------------------------------------- #
@@ -443,7 +443,7 @@ def validate_seccion(errors, path, jsec, current_dep):
             errors, f"{path}/Bloqueo", jsec["Bloqueo"], current_dep, "Bloqueos"
         )
 
-    for field in ("Trayecto",):
+    for field in ("Trayecto", "Estacionamiento"):
         if field in jsec and not isinstance(jsec[field], bool):
             errors.append(f"{path}/{field}: debe ser booleano")
 
@@ -471,6 +471,8 @@ def validate_seccion(errors, path, jsec, current_dep):
                 errors.append(f"{path}/SeccionesTalón: debe ser una lista")
             else:
                 for i, t in enumerate(talon):
+                    if t is None:  # talón sin sección (vía cortada)
+                        continue
                     validate_conexion(
                         errors, f"{path}/SeccionesTalón[{i}]", t, current_dep
                     )
@@ -563,7 +565,9 @@ def validate_senal(errors, path, js, current_dep):
     aas = js.get("AspectoAnteriorSeñal")
     if isinstance(aas, dict):
         for k, v in aas.items():
-            for where, val in ((f"{path}/AspectoAnteriorSeñal/{k}", k), (f"{path}/AspectoAnteriorSeñal/{k}", v)):
+            # Los valores son aspecto_extendido: pueden llevar velocidad ("PreanuncioParada+80").
+            valor = v.split("+")[0] if isinstance(v, str) else v
+            for where, val in ((f"{path}/AspectoAnteriorSeñal/{k}", k), (f"{path}/AspectoAnteriorSeñal/{k}", valor)):
                 if val not in ASPECTOS:
                     errors.append(f"{where}: '{val}' no es un aspecto válido")
                     break

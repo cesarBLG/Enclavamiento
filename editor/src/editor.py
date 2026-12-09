@@ -649,6 +649,8 @@ class ItemConfigPanel(QWidget):
                 ("superior_izquierda", "Superior izquierda"),
                 ("inferior_izquierda", "Inferior izquierda"),
                 ("derecha", "Derecha"),
+                ("superior", "Superior"),
+                ("inferior", "Inferior"),
             )
             self.signal_automation_position = QComboBox(self)
             for value, label in annotation_positions:

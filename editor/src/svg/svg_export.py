@@ -2,14 +2,11 @@
 
 from math import cos, degrees, hypot, pi, radians, sin
 from copy import deepcopy
-from operator import invert
 from pathlib import Path
 import sys
 from typing import Iterable
 from xml.etree import ElementTree
 
-from rich_click import group
-from tomlkit import item
 
 from export import get_conexiones
 from items import Aguja, Bloqueo, Cruzamiento, CvLineal, Dependencia, IGA, Item, Point, Señal, SeccionVia, TipoSeñal, Topera
@@ -322,7 +319,10 @@ def _signal_group(item: Señal) -> tuple[ElementTree.Element, list[Point]]:
 	):
 		position = item.posicion_automatismos
 		right_position = position == "derecha"
-		corner_x = SIGNAL_ICON_WIDTH if right_position else 0
+		# "superior"/"inferior": centred over the symbol's long sides.
+		centred = position in ("superior", "inferior")
+		corner_x = (SIGNAL_ICON_WIDTH / 2 - 5 if centred else
+			SIGNAL_ICON_WIDTH if right_position else 0)
 		corner_y = ( -signal.height / 2 if right_position else
 			0 if position.startswith("inferior") else -signal.height)
 		local_x = corner_x + advance
@@ -333,6 +333,8 @@ def _signal_group(item: Señal) -> tuple[ElementTree.Element, list[Point]]:
 		text_anchor = ("start" if right_side else "end")
 		if flipped:
 			text_anchor = "end" if right_side else "start"
+		if centred:
+			text_anchor = "middle"
 		below = position.startswith("inferior") != flipped
 		annotation = ElementTree.Element("{http://www.w3.org/2000/svg}text", {
 			"x": "0", "y": "0" if right_position else "10" if below else "0",
