@@ -385,7 +385,7 @@ void señal_impl::determinar_aspecto()
         aspecto = it == aspecto_maximo_ocupacion.end() ? aspecto_extendido(Aspecto::Parada) : it->second;
         if (rebase && aspecto > Aspecto::RebaseAutorizadoDestellos) aspecto = Aspecto::RebaseAutorizadoDestellos;
         // Itinerarios ERTMS pueden abrir como máximo en parada selectiva
-        if (((ruta_activa != nullptr && ruta_activa->ertms) || cerrar_sl) && aspecto > Aspecto::ParadaSelectivaDestellos) aspecto = Aspecto::ParadaSelectivaDestellos;
+        if (((ruta_activa != nullptr && ruta_activa->es_ruta && ((ruta*)ruta_activa)->ertms) || cerrar_sl) && aspecto > Aspecto::ParadaSelectivaDestellos) aspecto = Aspecto::ParadaSelectivaDestellos;
         // Aspecto máximo permitido para cumplir las órdenes de la señal siguiente
         aspecto = std::min(aspecto, aspecto_requerido_siguiente);
         // Itinerarios por vía desviada
@@ -781,7 +781,7 @@ RespuestaMando señal_impl::mando(const std::string &cmd, int me)
 }
 ruta_deslizamiento *señal_impl::get_deslizamiento(movimiento *m)
 {
-    if (m->ertms) return nullptr;
+    if (m->es_ruta && ((ruta*)m)->ertms) return nullptr;
     auto it = deslizamientos.find(m->tipo);
     if (it == deslizamientos.end()) return nullptr;
     return it->second; 
@@ -791,7 +791,8 @@ RemotaSIG señal_fundamental_impl::get_estado_remota_sig()
 {
     RemotaSIG r;
     r.SIG_DAT = 1;
-    r.SIG_TIPO = tipo == TipoSeñal::Intermedia || tipo == TipoSeñal::Avanzada ? 1 : 2;
+    if (tipo == TipoSeñal::Maniobra || tipo == TipoSeñal::Retroceso) r.SIG_TIPO = 0;
+    else r.SIG_TIPO = (tipo == TipoSeñal::Intermedia || tipo == TipoSeñal::Avanzada) && !aspectos_disponibles.contains(Aspecto::ParadaSelectiva) && !aspectos_disponibles.contains(Aspecto::ParadaSelectivaDestellos) ? 1 : 2;
     r.SIG_EAR = 0;
     switch (aspecto.aspecto) {
         default:
@@ -878,8 +879,11 @@ RemotaPV señal_impl::get_estado_remota_pv()
 {
     RemotaPV r;
     r.PV_DAT = 1;
-    r.PV_DAT = aspecto == Aspecto::Parada ? 0 : 1;
-    r.PV_CS_IND = clear_request ? 0 : 1;
+    // NAS 831: 0 = rojo (cerrada), 1 = azul (abierta)
+    r.PV_IND = aspecto == Aspecto::Parada ? 0 : 1;
+    // Mando individual de cierre (CS) activo: only a signal that opens
+    // without a route keeps clear_request off because of a CS.
+    r.PV_CS_IND = !ruta_necesaria && !clear_request ? 1 : 0;
     return r;
 }
 estado_inicio_ruta señal_impl::get_estado_inicio()

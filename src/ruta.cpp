@@ -63,7 +63,13 @@ frontera *destino_ruta::get_frontera()
     }
     return nullptr;
 }
-ruta::ruta(const std::string &estacion, const json &j) : movimiento(estacion, j["Tipo"], j["Inicio"].get<std::string>()+" "+j["Destino"].get<std::string>(), true, j.value("ERTMS", false)), id_inicio(j["Inicio"]), id_destino(j["Destino"])
+ruta::ruta(const std::string &estacion, const json &j)
+    : ruta(estacion, j, get_id_tipo(j["Tipo"].get<TipoMovimiento>(), true, j.value("ERTMS", false),
+                                    j.contains("Alternativo") ? std::optional<int>(j["Alternativo"].get<int>()) : std::nullopt))
+{}
+ruta::ruta(const std::string &estacion, const json &j, std::string id_tipo_)
+    : movimiento(estacion, j["Tipo"], id_tipo_+" "+estacion+" "+j["Inicio"].get<std::string>()+" "+j["Destino"].get<std::string>(), true),
+      id_inicio(j["Inicio"]), id_destino(j["Destino"]), id_tipo(std::move(id_tipo_)), ertms(j.value("ERTMS", false))
 {
     id_elemento id_señal(estacion, id_inicio);
     if (señal_impls.find(id_señal) == señal_impls.end()) {
@@ -1057,29 +1063,30 @@ RespuestaMando ruta::mando(const std::string &inicio, const std::string &fin, co
         }
     }
 
-    if ((cmd == "I" || cmd == "FAI" || cmd == "AFA" || cmd == "ID") && (tipo != TipoMovimiento::Itinerario || ertms)) return RespuestaMando::OrdenNoAplicable;
-    if (cmd == "M" && tipo != TipoMovimiento::Maniobra) return RespuestaMando::OrdenNoAplicable;
-    if (cmd == "R" && tipo != TipoMovimiento::Rebase) return RespuestaMando::OrdenNoAplicable;
-    if (cmd == "ER" && !ertms) return RespuestaMando::OrdenNoAplicable;
-    if (cmd == "I" || cmd == "ER" || cmd == "R" || cmd == "M") return establecer(true) ? RespuestaMando::Aceptado : RespuestaMando::OrdenRechazada;
-    else if (cmd == "ID") {
-        if (establecer(true)) return RespuestaMando::Aceptado;
-        if (!fai_disparo_unico && (estado_fai == EstadoFAI::Cancelado || estado_fai == EstadoFAI::EnEspera) && (señal_inicio->ruta_fai == this || señal_inicio->ruta_fai == nullptr)) {
-            fai_disparo_unico = true;
-            señal_inicio->ruta_fai = this;
-            estado_fai = EstadoFAI::Solicitud;
-            inicio_temporizacion_fai = get_milliseconds();
-            dependencias[señal_inicio->id.dependencia]->set_alarma(TipoAlarma::FI, señal_inicio, 1);
-            return RespuestaMando::Aceptado;
+    if (cmd == "FAI" || cmd == "AFA" || cmd == "ID") {
+        if (id_tipo != "I") return RespuestaMando::OrdenNoAplicable;
+        if (cmd == "ID") {
+            if (establecer(true)) return RespuestaMando::Aceptado;
+            if (!fai_disparo_unico && (estado_fai == EstadoFAI::Cancelado || estado_fai == EstadoFAI::EnEspera) && (señal_inicio->ruta_fai == this || señal_inicio->ruta_fai == nullptr)) {
+                fai_disparo_unico = true;
+                señal_inicio->ruta_fai = this;
+                estado_fai = EstadoFAI::Solicitud;
+                inicio_temporizacion_fai = get_milliseconds();
+                dependencias[señal_inicio->id.dependencia]->set_alarma(TipoAlarma::FI, señal_inicio, 1);
+                return RespuestaMando::Aceptado;
+            }
+        } else if (cmd == "FAI") {
+            if (set_fai(true)) return RespuestaMando::Aceptado;
+        } else if (cmd == "AFA") {
+            if (set_fai(false)) return RespuestaMando::Aceptado;
         }
-    } else if (cmd == "FAI") {
-        if (set_fai(true)) return RespuestaMando::Aceptado;
-    } else if (cmd == "AFA") {
-        if (set_fai(false)) return RespuestaMando::Aceptado;
+    } else {
+        if (cmd != id_tipo) return RespuestaMando::OrdenNoAplicable;
+        return establecer(true) ? RespuestaMando::Aceptado : RespuestaMando::OrdenRechazada;
     }
     return RespuestaMando::OrdenRechazada;
 }
-maniobra_local::maniobra_local(const std::string &estacion, const std::string &id, const json &j) : movimiento(estacion, TipoMovimiento::Maniobra, id, false, false), temporizador_anulacion(3*60*1000)
+maniobra_local::maniobra_local(const std::string &estacion, const std::string &id, const json &j) : movimiento(estacion, TipoMovimiento::Maniobra, "ML "+estacion+" "+id, false), temporizador_anulacion(3*60*1000)
 {
     if (j.contains("PosiciónAparatos")) {
         for (auto &[sec_id, jpos] : j["PosiciónAparatos"].items()) {

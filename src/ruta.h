@@ -42,7 +42,6 @@ class movimiento
 {
 public:
     const TipoMovimiento tipo;
-    const bool ertms;
     const bool es_ruta;
     const std::string estacion;
     const std::string id;
@@ -62,7 +61,7 @@ protected:
     bool mandada = false;
     bool formada = false;
 public:
-    movimiento(const std::string &estacion, TipoMovimiento tipo, const std::string &id, bool es_ruta=true, bool ertms=false) : estacion(estacion), tipo(tipo), id((es_ruta ? (tipo == TipoMovimiento::Itinerario ? (ertms ? "ER " : "I ") : (tipo == TipoMovimiento::Rebase ? "R " : (es_ruta ? "M " : "ML "))) : "")+estacion+" "+id), es_ruta(es_ruta), ertms(ertms) {}
+    movimiento(const std::string &estacion, TipoMovimiento tipo, const std::string &id, bool es_ruta=true) : estacion(estacion), tipo(tipo), id(id), es_ruta(es_ruta) {}
     virtual bool establecer(bool msg=false);
     virtual bool posible_establecer(bool msg=false);
     virtual void disolver();
@@ -98,6 +97,8 @@ class ruta : public movimiento
 public:
     const std::string id_inicio;
     const std::string id_destino;
+    const std::string id_tipo;
+    const bool ertms;
     std::optional<id_elemento> bloqueo_salida;
 
     bool anulacion_bloqueo_pendiente = false;
@@ -139,8 +140,23 @@ protected:
     void disolver() override;
     // Disolución parcial de la ruta hasta el primer CV ocupado
     void disolucion_parcial(bool anular_bloqueo=false);
+private:
+    ruta(const std::string &estacion, const json &j, std::string id_tipo);
 public:
     ruta(const std::string &estacion, const json &j);
+    static std::string get_id_tipo(TipoMovimiento tipo, bool es_ruta, bool ertms, std::optional<int> alternativo)   
+    {
+        std::string id_tipo;
+        if (tipo == TipoMovimiento::Itinerario && !ertms && !alternativo) id_tipo = "I";
+        else if (tipo == TipoMovimiento::Itinerario && ertms) id_tipo = "ER";
+        else if (tipo == TipoMovimiento::Maniobra) id_tipo = es_ruta ? "M" : "ML";
+        else if (tipo == TipoMovimiento::Rebase) id_tipo = "R";
+        if (alternativo) {
+            id_tipo += "A";
+            if (alternativo > 0) id_tipo += std::to_string(*alternativo);
+        }
+        return id_tipo;
+    }
     bool establecer(bool msg=false) override;
     bool posible_establecer(bool msg=false) override;
     estado_inicio_ruta get_estado_inicio()

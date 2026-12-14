@@ -143,7 +143,7 @@ protected:
                 }
             }
             return false;
-        } else if (aspecto == Aspecto::PreanuncioParada || aspecto == Aspecto::AnuncioPrecaucion) {
+        } else if (asp.aspecto == Aspecto::PreanuncioParada || asp.aspecto == Aspecto::AnuncioPrecaucion) {
             return false;
         }
         return true;
