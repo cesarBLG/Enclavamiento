@@ -49,6 +49,7 @@ from export import generar_config_ence
 from label_positions import (
     SIGNAL_ICON_HEIGHT, SIGNAL_ICON_WIDTH, label_anchor, label_angle,
     label_text_anchor, signal_foot_position, signal_label_anchor,
+    TOPERA_BAR_WIDTH, topera_bar_distance,
     signal_label_vertical_offset,
 )
 from svg.svg_export import export_svg, simbolos
@@ -420,6 +421,7 @@ class EditItemCommand:
             state["aspecto_anterior_señal"] = dict(item.aspecto_anterior_señal)
             state["itinerarios_desviada"] = item.itinerarios_desviada
             state["inicio_proximidad"] = list(item.inicio_proximidad)
+            state["ertms"] = item.ertms
         elif isinstance(item, Dependencia):
             state.update(nombre=item.nombre, remoto=item.remoto)
         elif isinstance(item, Bloqueo):
@@ -451,6 +453,7 @@ class EditItemCommand:
             self.item.aspecto_anterior_señal = dict(state["aspecto_anterior_señal"])
             self.item.itinerarios_desviada = state["itinerarios_desviada"]
             self.item.inicio_proximidad = list(state["inicio_proximidad"])
+            self.item.ertms = state["ertms"]
         elif isinstance(self.item, Dependencia):
             self.item.nombre = state["nombre"]
             self.item.remoto = state["remoto"]
@@ -491,6 +494,7 @@ class ItemConfigPanel(QWidget):
         self.speed_table = None
         self.previous_aspects = None
         self.itinerarios_desviada = None
+        self.signal_ertms = None
         self.proximity_table = None
         self.block_type = None
         self.block_preferred_direction = None
@@ -548,6 +552,7 @@ class ItemConfigPanel(QWidget):
         self.speed_table = None
         self.previous_aspects = None
         self.itinerarios_desviada = None
+        self.signal_ertms = None
         self.proximity_table = None
         self.block_type = None
         self.block_preferred_direction = None
@@ -705,6 +710,8 @@ class ItemConfigPanel(QWidget):
             self.form_layout.addRow(aspect_controls)
             self.itinerarios_desviada = QCheckBox("Itinerarios a desviada", self)
             self.form_layout.addRow(self.itinerarios_desviada)
+            self.signal_ertms = QCheckBox("ERTMS (pantalla)", self)
+            self.form_layout.addRow(self.signal_ertms)
             self.proximity_table = QTableWidget(0, 1, self)
             self.proximity_table.setHorizontalHeaderLabels(("ID inicio proximidad",))
             self.proximity_table.horizontalHeader().setSectionResizeMode(
@@ -830,6 +837,7 @@ class ItemConfigPanel(QWidget):
             for own, previous in item.aspecto_anterior_señal.items():
                 self.add_previous_aspect(own, previous)
             self.itinerarios_desviada.setChecked(item.itinerarios_desviada)
+            self.signal_ertms.setChecked(item.ertms)
             self.proximity_table.setRowCount(0)
             for cv_id in item.inicio_proximidad:
                 row = self.proximity_table.rowCount()
@@ -911,6 +919,7 @@ class ItemConfigPanel(QWidget):
             aspecto_anterior_señal=aspecto_anterior_señal,
             itinerarios_desviada=self.itinerarios_desviada.isChecked() if self.itinerarios_desviada else False,
             inicio_proximidad=inicio_proximidad,
+            ertms=self.signal_ertms.isChecked() if self.signal_ertms else False,
             nombre=self.station_name_edit.text() if self.station_name_edit else None,
             remoto=self.remote_edit.text() if self.remote_edit else None,
             tipo_bloqueo=self.block_type.currentData() if self.block_type else "BAU",
@@ -1024,13 +1033,14 @@ class GridView(QGraphicsView):
                 elif isinstance(item, Topera):
                     angle = item.rotation.angle
                     ux, uy = cos(angle), sin(angle)
-                    center_x = item.position.x + ux * 2
-                    center_y = item.position.y + uy * 2
-                    along = ((point.x() - center_x) * ux
-                             + (point.y() - center_y) * uy)
-                    across = ((point.x() - center_x) * -uy
-                              + (point.y() - center_y) * ux)
-                    if abs(along) <= PICK_TOLERANCE and abs(across) <= 10 + PICK_TOLERANCE:
+                    # Name box from the track's end, then the end bar.
+                    length = topera_bar_distance(item) + TOPERA_BAR_WIDTH / 2
+                    along = ((point.x() - item.position.x) * ux
+                             + (point.y() - item.position.y) * uy)
+                    across = ((point.x() - item.position.x) * -uy
+                              + (point.y() - item.position.y) * ux)
+                    if (-PICK_TOLERANCE <= along <= length + PICK_TOLERANCE
+                            and abs(across) <= 10 + PICK_TOLERANCE):
                         hits.append((0, item))
                 elif isinstance(item, Bloqueo):
                     local = Point(
@@ -1292,9 +1302,10 @@ class GridView(QGraphicsView):
                             elif isinstance(item, Topera):
                                 angle = item.rotation.angle
                                 ux, uy = cos(angle), sin(angle)
-                                center = item.position + Point(ux * 2, uy * 2)
+                                center = item.position + Point(ux, uy) * topera_bar_distance(item)
                                 perpendicular = Point(-uy * 10, ux * 10)
-                                visible_points = [center - perpendicular, center + perpendicular]
+                                visible_points = [item.position, center - perpendicular,
+                                                  center + perpendicular]
                             elif isinstance(item, Bloqueo):
                                 visible_points = [item.position]
                             elif isinstance(item, Dependencia):
@@ -2960,7 +2971,7 @@ class TrackEditor(QMainWindow):
             item.position = center
             self.set_aguja_rotation(item, best_rotation)
 
-    def apply_item_configuration(self, item, short_id, cv_name, signal_type, side, focos=None, velocidades=None, cv_options=None, position=None, inicio_ruta=True, final_ruta=True, nombre=None, remoto=None, posicion_etiqueta="izquierda", posicion_automatismos="superior_izquierda", aspecto_anterior_señal=None, itinerarios_desviada=False, inicio_proximidad=None, tipo_bloqueo="BAU", sentido_preferente="Emisor", cvs_entrada=1, normalizacion_escape_automatica=False, deslizamiento_bloqueo=True):
+    def apply_item_configuration(self, item, short_id, cv_name, signal_type, side, focos=None, velocidades=None, cv_options=None, position=None, inicio_ruta=True, final_ruta=True, nombre=None, remoto=None, posicion_etiqueta="izquierda", posicion_automatismos="superior_izquierda", aspecto_anterior_señal=None, itinerarios_desviada=False, inicio_proximidad=None, ertms=False, tipo_bloqueo="BAU", sentido_preferente="Emisor", cvs_entrada=1, normalizacion_escape_automatica=False, deslizamiento_bloqueo=True):
         if item is None:
             return False
         item_dependency = item.id.dep
@@ -3006,6 +3017,7 @@ class TrackEditor(QMainWindow):
             new_state["aspecto_anterior_señal"] = dict(aspecto_anterior_señal or {})
             new_state["itinerarios_desviada"] = itinerarios_desviada
             new_state["inicio_proximidad"] = list(inicio_proximidad or [])
+            new_state["ertms"] = ertms
         elif isinstance(item, Dependencia):
             new_state["nombre"] = nombre or ""
             new_state["remoto"] = remoto or ""

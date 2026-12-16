@@ -533,7 +533,7 @@ class Señal(Item):
                  posicion_etiqueta: str = "izquierda",
                  posicion_automatismos: str = "superior_izquierda",
                  aspecto_anterior_señal=None, itinerarios_desviada: bool = False,
-                 inicio_proximidad=None):
+                 inicio_proximidad=None, ertms: bool = False):
         super().__init__(id, TipoElemento.SEÑAL, position, rotation)
         self.tipo_señal = tipo
         self.offset_pie = float(offset_pie)
@@ -546,6 +546,8 @@ class Señal(Item):
         self.aspecto_anterior_señal = dict(aspecto_anterior_señal or {})
         self.itinerarios_desviada = itinerarios_desviada
         self.inicio_proximidad = list(inicio_proximidad or [])
+        # ERTMS virtual signal (marker board): drawn as a pantalla.
+        self.ertms = ertms
 
     def get_outs(self):
         return [(self.position, self.rotation)]
@@ -562,7 +564,8 @@ class Señal(Item):
                 "posicion_automatismos": self.posicion_automatismos,
                 "aspecto_anterior_señal": self.aspecto_anterior_señal,
                 "itinerarios_desviada": self.itinerarios_desviada,
-                "inicio_proximidad": self.inicio_proximidad}
+                "inicio_proximidad": self.inicio_proximidad,
+                "ertms": self.ertms}
 
     @classmethod
     def deserialize(cls, data, dependency):
@@ -583,6 +586,7 @@ class Señal(Item):
         aspecto_anterior_señal = data.get("aspecto_anterior_señal", {})
         itinerarios_desviada = data.get("itinerarios_desviada", False)
         inicio_proximidad = data.get("inicio_proximidad", [])
+        ertms = data.get("ertms", False)
         if posicion_automatismos in ("superior_derecha", "inferior_derecha"):
             posicion_automatismos = "derecha"
         if not isinstance(focos, list) or any(foco not in ("V", "R", "B", "Az", "A") for foco in focos):
@@ -598,6 +602,8 @@ class Señal(Item):
             raise ValueError(f"Aspecto anterior de señal inválido para {ident.id}.")
         if not isinstance(itinerarios_desviada, bool):
             raise ValueError(f"Itinerarios a desviada inválido para {ident.id}.")
+        if not isinstance(ertms, bool):
+            raise ValueError(f"ERTMS inválido para {ident.id}.")
         if not isinstance(inicio_proximidad, list) or any(not isinstance(v, str) for v in inicio_proximidad):
             raise ValueError(f"Inicio de proximidad inválido para {ident.id}.")
         if posicion_etiqueta not in ("izquierda", "derecha", "encima", "debajo"):
@@ -608,7 +614,7 @@ class Señal(Item):
             raise ValueError(f"Posición de automatismos inválida para {ident.id}.")
         return cls(ident, position, signal_type, offset, rotation, focos, aspectos,
                    inicio_ruta, final_ruta, posicion_etiqueta, posicion_automatismos,
-                   aspecto_anterior_señal, itinerarios_desviada, inicio_proximidad)
+                   aspecto_anterior_señal, itinerarios_desviada, inicio_proximidad, ertms)
 
 class Topera(Item):
     def __init__(self, id: IdElemento, position: Point, rotation: Angle = None):

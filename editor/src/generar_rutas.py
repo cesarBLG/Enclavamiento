@@ -65,6 +65,22 @@ def conexiones_seccion(seccion, lado, dependencia):
     return resultado
 
 
+def salidas_desde(seccion, lado, dependencia, previa=None, pin_entrada=0):
+    """conexiones_seccion hacia lado, habiendo entrado desde previa (sección
+    cualificada) o, sin previa (la sección de la señal de inicio), por
+    pin_entrada (su Pin). Un Cruzamiento solo se atraviesa en recto: la
+    salida es la del mismo pin que la entrada por el lado opuesto
+    (Conexiones Par[i] con Impar[i])."""
+    salidas = conexiones_seccion(seccion, lado, dependencia)
+    if seccion.get("Tipo") != "Cruzamiento":
+        return salidas
+    if previa is None:
+        return [(vecino, pin) for vecino, pin in salidas if pin == pin_entrada]
+    entradas = conexiones_seccion(seccion, "Par" if lado == "Impar" else "Impar", dependencia)
+    pines = {pin for vecino, pin in entradas if vecino == previa}
+    return [(vecino, pin) for vecino, pin in salidas if pin in pines]
+
+
 def construir_ruta(dependencia_id, dependencia, inicio, fin, dependencias=None, camino_esperado=None):
     if dependencias is None:
         dependencias = {dependencia_id: dependencia}
@@ -101,7 +117,9 @@ def construir_ruta(dependencia_id, dependencia, inicio, fin, dependencias=None, 
             break
         secciones = dependencias[dep_actual].get("Secciones", {})
         seccion = secciones[actual]
-        salidas = conexiones_seccion(seccion, dir_marcha, dep_actual)
+        salidas = salidas_desde(seccion, dir_marcha, dep_actual,
+                                f"{previa_dep}:{previa}" if previa is not None else None,
+                                señal.get("Pin", 0))
         entradas = conexiones_seccion(seccion, "Par" if dir_marcha == "Impar" else "Impar", dep_actual)
         pin_in = señal.get("Pin", 0) if previa is None else next(
             (pin for vecino, pin in entradas if vecino == f"{previa_dep}:{previa}"), None
@@ -223,7 +241,7 @@ def señales_liberacion(dependencia_id, dependencia):
     }
     return {
         sid for sid, s in dependencia.get("Señales", {}).items()
-        if s.get("Tipo") == "Salida"
+        if s.get("Tipo") == "Salida" and not s.get("ERTMS")
         and referencia_id(s.get("Sección"), dependencia_id) in primeros
     }
 
@@ -231,10 +249,12 @@ def señales_liberacion(dependencia_id, dependencia):
 def generar_automaticas(dependencia_id, dependencia, dependencias=None):
     """Genera rutas sencillas según las señales y conexiones de la dependencia."""
     dependencias = dependencias or {dependencia_id: dependencia}
-    señales = dependencia.get("Señales", {})
+    # Las pantallas ERTMS no inician, terminan ni cortan rutas: se atraviesan.
+    señales = {sid: s for sid, s in dependencia.get("Señales", {}).items() if not s.get("ERTMS")}
     destinos_cfg = dependencia.get("DestinosRuta", {})
     secciones = dependencia.get("Secciones", {})
     resultado, vistos = [], set()
+    caminos_ruta = []  # camino de cada ruta de resultado, en el mismo orden
     liberacion = señales_liberacion(dependencia_id, dependencia)
 
     def nombre_seccion(ref):
@@ -264,16 +284,12 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
         lado = sig.get("Lado")
         if origen is None or lado not in ("Par", "Impar"):
             return []
+        # Se enumeran todos los caminos simples: entre dos señales puede haber
+        # varios, y se elige entre ellos por número de agujas a desviada.
         cola = deque([(origen, lado, [])])
-        visitados = set()
         encontrados = []
         while cola:
             actual, direccion, camino = cola.popleft()
-            previa = camino[-1] if camino else None
-            estado = (actual, direccion, previa)
-            if estado in visitados:
-                continue
-            visitados.add(estado)
             nuevo_camino = camino + [actual]
             dep_act, id_act = actual.split(":", 1)
             # El primer tramo comienza en la sección bajo la señal de inicio.
@@ -297,7 +313,8 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
                     encontrados.extend((sid, actual, nuevo_camino) for sid, _ in coincidentes)
                     continue
             seccion = dependencias[dep_act].get("Secciones", {}).get(id_act, {})
-            for siguiente, pin in conexiones_seccion(seccion, direccion, dep_act):
+            for siguiente, pin in salidas_desde(seccion, direccion, dep_act, camino[-1] if camino else None,
+                                                 sig.get("Pin", 0)):
                 if siguiente in nuevo_camino:
                     continue
                 dnext, inext = siguiente.split(":", 1)
@@ -355,7 +372,7 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
                 encontrados.append((actual, dir_actual, nuevo_camino))
                 continue
             seccion = dependencias[dep_act].get("Secciones", {}).get(id_act, {})
-            for siguiente, pin in conexiones_seccion(seccion, dir_actual, dep_act):
+            for siguiente, pin in salidas_desde(seccion, dir_actual, dep_act, previa, sig.get("Pin", 0)):
                 if siguiente in nuevo_camino:
                     continue
                 dep_sig, id_sig = siguiente.split(":", 1)
@@ -438,7 +455,8 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
             for dep_señal, señales_dep in fuentes:
                 for sid, sig in señales_dep.items():
                     if (
-                        referencia_id(sig.get("Sección"), dep_señal) == vecino
+                        not sig.get("ERTMS")
+                        and referencia_id(sig.get("Sección"), dep_señal) == vecino
                         and sig.get("Lado") == dir_sig
                         and sig.get("Pin", 0) in pines
                     ):
@@ -451,8 +469,50 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
             )
         return candidatas[0] if candidatas else None
 
-    def agregar(inicio, destino, fin, tipo, bloqueo=None, camino=None, liberacion=None):
-        clave = (inicio, tipo, destino, fin)
+    def caminos_paso(inicio, objetivos):
+        """Todos los caminos desde la señal de inicio hasta las secciones de
+        objetivos (sección → sentido requerido), atravesando Salidas.
+
+        Cada camino termina en la primera sección objetivo alcanzada en su
+        sentido; la propia sección de la señal también puede serlo. Solo se
+        sale de la dependencia para alcanzar directamente un objetivo.
+        Devuelve tuplas (sección, sentido, camino).
+        """
+        sig = señales[inicio]
+        origen = referencia_id(sig.get("Sección"), dependencia_id)
+        direccion = sig.get("Lado")
+        if origen is None or direccion not in ("Par", "Impar"):
+            return []
+        encontrados = []
+        pila = [(origen, direccion, [])]
+        while pila:
+            actual, dir_actual, camino = pila.pop()
+            nuevo_camino = camino + [actual]
+            if objetivos.get(actual) == dir_actual:
+                encontrados.append((actual, dir_actual, nuevo_camino))
+                continue
+            dep_act, id_act = actual.split(":", 1)
+            if dep_act != dependencia_id:
+                continue
+            seccion = dependencias[dep_act]["Secciones"][id_act]
+            refs = connections_by_side(seccion, dep_act)[dir_actual]
+            for siguiente, pin in reversed(salidas_desde(seccion, dir_actual, dep_act, camino[-1] if camino else None,
+                                                          sig.get("Pin", 0))):
+                if siguiente in nuevo_camino:
+                    continue
+                dep_sig, id_sig = siguiente.split(":", 1)
+                if id_sig not in dependencias.get(dep_sig, {}).get("Secciones", {}):
+                    continue
+                if dep_sig != dependencia_id and siguiente not in objetivos:
+                    continue
+                ref = refs[pin] if pin < len(refs) else None
+                invierte = ref.get("InvertirParidad", False) if isinstance(ref, dict) else False
+                dir_sig = ("Par" if dir_actual == "Impar" else "Impar") if invierte else dir_actual
+                pila.append((siguiente, dir_sig, nuevo_camino))
+        return encontrados
+
+    def agregar(inicio, destino, fin, tipo, bloqueo=None, camino=None, liberacion=None, alternativo=None):
+        clave = (inicio, tipo, destino, fin, alternativo)
         if clave in vistos:
             return
         try:
@@ -463,6 +523,8 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
         except ValueError:
             return
         ruta = {"Inicio": inicio, "Tipo": tipo, "Destino": destino, "SecciónFin": fin}
+        if alternativo is not None:
+            ruta["Alternativo"] = alternativo
         if posiciones:
             ruta["PosiciónAparatos"] = posiciones
         if bloqueo:
@@ -472,7 +534,118 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
         if obtener_seccion(fin).get("Estacionamiento"):
             ruta["DiferímetroDeslizamiento"] = {}
         resultado.append(ruta)
+        caminos_ruta.append(camino)
         vistos.add(clave)
+
+    def agregar_alternativos(inicio, destino, tipo, opciones, bloqueo=None):
+        """Añade las opciones (fin, camino, liberación) con el mínimo número
+        de agujas a desviada. Si quedan varias, la segunda y siguientes son
+        alternativas: con dos, Alternativo 0; con más, 1, 2, ...
+
+        A igual número de desviadas se prefiere el camino más corto y, a
+        igual longitud, el que sigue antes por directa.
+        """
+        evaluadas, vistos_caminos = [], set()
+        for fin, camino, liberacion in opciones:
+            if tuple(camino) in vistos_caminos:
+                continue
+            vistos_caminos.add(tuple(camino))
+            try:
+                posiciones = construir_ruta(
+                    dependencia_id, dependencia, inicio, fin, dependencias,
+                    camino_esperado=camino,
+                )
+            except ValueError:
+                continue
+            desviadas = sum(1 for pines in posiciones.values() if pines != [0, 0])
+            pines = tuple(
+                tuple(posiciones[ref]) for ref in map(nombre_seccion, camino) if ref in posiciones
+            )
+            evaluadas.append(((desviadas, len(camino), pines), fin, camino, liberacion))
+        if not evaluadas:
+            return
+        evaluadas.sort(key=lambda opcion: opcion[0])
+        minimas = [opcion for opcion in evaluadas if opcion[0][0] == evaluadas[0][0][0]]
+        for indice, (_, fin, camino, liberacion) in enumerate(minimas):
+            if indice == 0:
+                alternativo = None
+            elif len(minimas) == 2:
+                alternativo = 0
+            else:
+                alternativo = indice
+            agregar(inicio, destino, fin, tipo, bloqueo, camino,
+                    liberacion=liberacion, alternativo=alternativo)
+
+    def datos_bloqueo(bloqueo):
+        """Destino, CVs[0], sección y sentido de fin del itinerario hacia el
+        bloqueo, y la señal que protege CVs[0]; None si no puede generarse."""
+        bloq_id = bloqueo.get("Colateral")
+        if not bloq_id:
+            return None
+        bloqueo_id = bloq_id + bloqueo.get("Vía", "")
+        if bloqueo_id not in destinos_cfg:
+            print(
+                f"Aviso: el Bloqueo {bloqueo_id} no tiene entrada en DestinosRuta; se omiten sus rutas",
+                file=sys.stderr,
+            )
+            return None
+        cvs = [referencia_id(c, dependencia_id) for c in bloqueo.get("CVs", [])]
+        # bloqueo::bloqueo asocia señal_entrada usando CVs[0] y Lado.
+        # El itinerario termina en la sección donde está esa señal.
+        cv_entrada = cvs[0] if cvs else None
+        # Sin Entrada (p. ej. una contravía protegida solo por una señal de
+        # retroceso), el itinerario termina en la Retroceso que protege CVs[0].
+        señales_entrada = [
+            (sid, s) for tipo in ("Entrada", "Retroceso") for sid, s in señales.items()
+            if s.get("Tipo") == tipo and seccion_protegida(s) == cv_entrada
+        ]
+        if cv_entrada is None or not señales_entrada:
+            print(
+                f"Aviso: no se encuentra la Entrada (ni Retroceso) que protege el primer CV del Bloqueo {bloqueo_id}",
+                file=sys.stderr,
+            )
+            return None
+        señal_entrada, datos_señal = señales_entrada[0]
+        seccion_entrada = referencia_id(datos_señal.get("Sección"), dependencia_id)
+        if seccion_entrada is None:
+            return None
+        # Itinerario: termina en la Sección de la Entrada asociada al bloqueo.
+        # Si la paridad cambia entre el trayecto y la estación (conexión con
+        # InvertirParidad), la Sección de la Entrada se recorre en el sentido
+        # opuesto al Lado del bloqueo.
+        lado_entrada = bloqueo.get("Lado")
+        if lado_entrada in ("Par", "Impar"):
+            dep_cv = cv_entrada.split(":", 1)[0]
+            hacia_estacion = "Par" if lado_entrada == "Impar" else "Impar"
+            if any(ref and ref.get("InvertirParidad", False) and ref.get("Id") == seccion_entrada
+                   for ref in connections_by_side(obtener_seccion(cv_entrada), dep_cv)[hacia_estacion]):
+                lado_entrada = hacia_estacion
+        return {
+            "id": bloqueo_id,
+            "cv_entrada": cv_entrada,
+            "seccion_entrada": seccion_entrada,
+            "lado_entrada": lado_entrada,
+            "señal_entrada": señal_entrada,
+            # Los BAD/BLAD solo admiten salidas en el sentido preferente.
+            "admite_salida": not (bloqueo.get("Tipo") in ("BAD", "BLAD")
+                                  and bloqueo.get("Lado") != bloqueo.get("SentidoPreferente")),
+        }
+
+    bloqueos = [
+        (bloqueo, datos) for bloqueo in dependencia.get("Bloqueos", [])
+        if (datos := datos_bloqueo(bloqueo)) is not None
+    ]
+    # Entradas que protegen el primer CV de un bloqueo: sus itinerarios hacia
+    # bloqueos se generan como pasos.
+    entradas_exteriores = list(dict.fromkeys(
+        datos["señal_entrada"] for _, datos in bloqueos
+        if señales[datos["señal_entrada"]].get("Tipo") == "Entrada"
+    ))
+    retrocesos_protegidos = {
+        protegida for s in señales.values()
+        if s.get("Tipo") == "Retroceso"
+        and (protegida := seccion_protegida(s)) is not None
+    }
 
     # Las Retroceso y Maniobra inician maniobras hasta la señal siguiente;
     # sin Retroceso, también las Entradas.
@@ -487,20 +660,25 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
         tipo_inicio = señal.get("Tipo")
         alcanzables_itinerario = recorrido(inicio, {"Entrada", "Salida", "Topera"})
         alcanzables_maniobra = recorrido(inicio, destinos_maniobra)
+        # Entre una señal de inicio y un destino se agrupan todos los caminos
+        # posibles, y se quedan los de mínimo número de agujas a desviada.
+        opciones = {"Itinerario": defaultdict(list), "Maniobra": defaultdict(list)}
         if tipo_inicio in ("Entrada", "Salida"):
             for sid, seccion, camino in alcanzables_itinerario:
                 if señales[sid].get("Tipo") in ("Entrada", "Salida", "Topera") and sid in destinos_cfg and sid not in liberacion:
                     if len(camino) > 1:
-                        fin = nombre_seccion(camino[-2])
-                        camino_ruta = camino[:-1]
-                        agregar(inicio, sid, fin, "Itinerario", camino=camino_ruta)
+                        opcion = (nombre_seccion(camino[-2]), camino[:-1], None)
+                        opciones["Itinerario"][sid].append(opcion)
                         if tipo_inicio == "Entrada" and not camino_pasa_retroceso(inicio, camino):
-                            agregar(inicio, sid, fin, "Maniobra", camino=camino_ruta)
+                            opciones["Maniobra"][sid].append(opcion)
         if inicio in fuentes_maniobra:
             for sid, seccion, camino in alcanzables_maniobra:
                 if señales[sid].get("Tipo") in destinos_maniobra and sid in destinos_cfg and sid not in liberacion:
                     if len(camino) > 1:
-                        agregar(inicio, sid, nombre_seccion(camino[-2]), "Maniobra", camino=camino[:-1])
+                        opciones["Maniobra"][sid].append((nombre_seccion(camino[-2]), camino[:-1], None))
+        for tipo, por_destino in opciones.items():
+            for sid, lista in por_destino.items():
+                agregar_alternativos(inicio, sid, tipo, lista)
 
         # Una Entrada también inicia rutas hacia un bloqueo cuando no hay
         # ninguna Salida entre ella y el bloqueo (p. ej. una bifurcación):
@@ -510,57 +688,16 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
         # Entrada o Retroceso en sentido contrario protege la estación de él.
         if tipo_inicio not in ("Salida", "Entrada", "Maniobra"):
             continue
-        for bloqueo in dependencia.get("Bloqueos", []):
-            bloq_id = bloqueo.get("Colateral")
-            if not bloq_id:
+        for bloqueo, datos in bloqueos:
+            if not datos["admite_salida"]:
                 continue
-            bloqueo_id = bloq_id + bloqueo.get("Vía", "")
-            if bloqueo_id not in destinos_cfg:
-                print(
-                    f"Aviso: el Bloqueo {bloqueo_id} no tiene entrada en DestinosRuta; se omiten sus rutas",
-                    file=sys.stderr,
-                )
-                continue
-            clase = bloqueo.get("Tipo")
-            if clase in ("BAD", "BLAD") and bloqueo.get("Lado") != bloqueo.get("SentidoPreferente"):
-                continue
-            cvs = [referencia_id(c, dependencia_id) for c in bloqueo.get("CVs", [])]
-            # bloqueo::bloqueo asocia señal_entrada usando CVs[0] y Lado.
-            # El itinerario termina en la sección donde está esa señal.
-            cv_entrada = cvs[0] if cvs else None
-            # Sin Entrada (p. ej. una contravía protegida solo por una señal de
-            # retroceso), el itinerario termina en la Retroceso que protege CVs[0].
-            señales_entrada = [
-                s for tipo in ("Entrada", "Retroceso") for s in señales.values()
-                if s.get("Tipo") == tipo and seccion_protegida(s) == cv_entrada
-            ]
-            if cv_entrada is None or not señales_entrada:
-                print(
-                    f"Aviso: no se encuentra la Entrada (ni Retroceso) que protege el primer CV del Bloqueo {bloqueo_id}",
-                    file=sys.stderr,
-                )
-                continue
-            seccion_entrada = referencia_id(señales_entrada[0].get("Sección"), dependencia_id)
-            if seccion_entrada is None:
-                continue
-            retrocesos_protegidos = {
-                protegida for s in señales.values()
-                if s.get("Tipo") == "Retroceso"
-                and (protegida := seccion_protegida(s)) is not None
-            }
-            # Itinerario: termina en la Sección de la Entrada asociada al bloqueo.
-            # Si la paridad cambia entre el trayecto y la estación (conexión con
-            # InvertirParidad), la Sección de la Entrada se recorre en el sentido
-            # opuesto al Lado del bloqueo.
-            lado_entrada = bloqueo.get("Lado")
-            if lado_entrada in ("Par", "Impar"):
-                dep_cv = cv_entrada.split(":", 1)[0]
-                hacia_estacion = "Par" if lado_entrada == "Impar" else "Impar"
-                if any(ref and ref.get("InvertirParidad", False) and ref.get("Id") == seccion_entrada
-                       for ref in connections_by_side(obtener_seccion(cv_entrada), dep_cv)[hacia_estacion]):
-                    lado_entrada = hacia_estacion
+            bloqueo_id = datos["id"]
+            cv_entrada = datos["cv_entrada"]
+            seccion_entrada = datos["seccion_entrada"]
+            lado_entrada = datos["lado_entrada"]
             for sec, dir_fin, camino in (recorrido_bloqueo(inicio, {seccion_entrada}, lado_entrada, admite_origen=True)
-                                         if tipo_inicio != "Maniobra" else []):
+                                         if tipo_inicio != "Maniobra"
+                                         and inicio not in entradas_exteriores else []):
                 agregar(
                     inicio, bloqueo_id, nombre_seccion(sec), "Itinerario", bloqueo_id, camino,
                     liberacion=señal_liberacion(sec, dir_fin, cv_entrada),
@@ -579,11 +716,32 @@ def generar_automaticas(dependencia_id, dependencia, dependencias=None):
                     "Maniobra", bloqueo_id, camino_maniobra,
                 )
 
+    # Pasos: desde cada Entrada exterior hasta cada bloqueo alcanzable, con
+    # el mínimo número de agujas a desviada (0: paso directo). Si hay varios
+    # caminos con ese mínimo, el segundo y siguientes son alternativos.
+    objetivos = {
+        datos["seccion_entrada"]: datos["lado_entrada"]
+        for _, datos in bloqueos if datos["admite_salida"]
+    }
+    for inicio in entradas_exteriores:
+        candidatos = defaultdict(list)
+        for sec, dir_fin, camino in caminos_paso(inicio, objetivos):
+            for _, datos in bloqueos:
+                if (datos["admite_salida"] and datos["seccion_entrada"] == sec
+                        and datos["lado_entrada"] == dir_fin):
+                    candidatos[datos["id"]].append((
+                        nombre_seccion(sec), camino,
+                        señal_liberacion(sec, dir_fin, datos["cv_entrada"]),
+                    ))
+        for bloqueo_id, opciones_bloqueo in candidatos.items():
+            agregar_alternativos(inicio, bloqueo_id, "Itinerario", opciones_bloqueo, bloqueo=bloqueo_id)
+
     # Los itinerarios a estacionamiento reciben su rebase equivalente.
-    for ruta in list(resultado):
-        fin_dep, fin_id = ruta["SecciónFin"].split(":", 1) if ":" in ruta["SecciónFin"] else (dependencia_id, ruta["SecciónFin"])
-        if ruta["Tipo"] == "Itinerario" and dependencias.get(fin_dep, {}).get("Secciones", {}).get(fin_id, {}).get("Estacionamiento"):
-            agregar(ruta["Inicio"], ruta["Destino"], ruta["SecciónFin"], "Rebase")
+    # Siguen el mismo camino y conservan su Alternativo.
+    for ruta, camino in list(zip(resultado, caminos_ruta)):
+        if ruta["Tipo"] == "Itinerario" and obtener_seccion(ruta["SecciónFin"]).get("Estacionamiento"):
+            agregar(ruta["Inicio"], ruta["Destino"], ruta["SecciónFin"], "Rebase",
+                    camino=camino, alternativo=ruta.get("Alternativo"))
     return resultado
 
 

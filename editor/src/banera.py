@@ -7,7 +7,7 @@ habría circulado con todas las agujas a directa.
 Para cada señal de entrada:
 
 1. Se trazan todas las rutas hasta la siguiente señal absoluta (se
-   atraviesan las pantallas virtuales y las señales de retroceso).
+   atraviesan las pantallas virtuales y las señales de retroceso y de maniobra).
 2. Desde la señal a la que llega la ruta con todas las agujas a directa
    (pin 0), se anotan las secciones que se recorren a directa hasta otra
    señal absoluta o una sección de trayecto.
@@ -42,7 +42,7 @@ except ImportError:
 
 OPUESTO = {"Par": "Impar", "Impar": "Par"}
 # Señales que no terminan la ruta: se atraviesan.
-TIPOS_ATRAVESADOS = ("Retroceso",)
+TIPOS_ATRAVESADOS = ("Retroceso", "Maniobra")
 CLASES_ATRAVESADAS = ("Virtual",)
 # Señales que no están al inicio de una sección (no limitan rutas).
 CLASES_IGNORADAS = ("Avanzada", "Indicadora")

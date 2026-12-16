@@ -13,7 +13,8 @@ from items import Aguja, Bloqueo, Cruzamiento, CvLineal, Dependencia, IGA, Item,
 from label_positions import (
 	LABEL_FONT_SIZE, LABEL_SIDE_PADDING, SIGNAL_ICON_HEIGHT, SIGNAL_ICON_WIDTH,
 	label_anchor, label_angle, label_background_width, label_text_anchor,
-	signal_label_vertical_offset,
+	TOPERA_BAR_WIDTH, TOPERA_LABEL_TOP, aguja_label_offset, signal_label_vertical_offset,
+	topera_bar_distance,
 )
 
 
@@ -27,9 +28,7 @@ from svg.generate_crossing import generate_crossing  # pyright: ignore[reportMis
 
 
 def _aguja_label_offset(item: Aguja):
-	inverted_start = item.position + item.points_invertida[0].get_rotated(item.rotation)
-	normal_start = item.position + item.points_normal[0].get_rotated(item.rotation)
-	return 5 if inverted_start.y < normal_start.y else -19
+	return aguja_label_offset(item)
 
 
 class Symbol:
@@ -66,7 +65,7 @@ class Symbol:
 simbolos = {
 	label: Symbol(Path(__file__).resolve().parent.parent.parent / "symbols" / f"{label}.svg", label)
 	for label in ("signal", "retroceso", "bloqueoVia", "IMV", "FMV", "bloqueo",
-	             "csb", "prohibirBloqueo")
+	             "csb", "prohibirBloqueo", "pantalla")
 }
 
 
@@ -240,9 +239,18 @@ def _signal_group(item: Señal) -> tuple[ElementTree.Element, list[Point]]:
 	normal = Point(sin(item.rotation.angle), -cos(item.rotation.angle))
 	foot = item.position + normal * item.offset_pie
 	angle = degrees(item.rotation.angle)
-	signal = simbolos["retroceso" if item.tipo_señal in (TipoSeñal.Maniobra, TipoSeñal.Retroceso) else "signal"]
+	signal = simbolos["pantalla" if item.ertms else
+	                  "retroceso" if item.tipo_señal in (TipoSeñal.Maniobra, TipoSeñal.Retroceso) else "signal"]
 	use = signal.use()
-	use.set("transform", f"translate({foot.x - item.position.x:.15g} {foot.y - item.position.y:.15g}) rotate({angle:.15g}) translate(0 {-signal.height:.15g})")
+	transform = f"translate({foot.x - item.position.x:.15g} {foot.y - item.position.y:.15g}) rotate({angle:.15g}) translate(0 {-signal.height:.15g})"
+	# The pantalla's arrow starts at the symbol's bottom edge. In the symbol's
+	# frame the track lies at y = height + offset_pie: below it for a positive
+	# offset, above it for a signal drawn on the other side of the track
+	# (negative offset). There the symbol is mirrored vertically so the arrow
+	# still starts next to the track, whatever the side and rotation.
+	if item.ertms and item.offset_pie < -signal.height / 2:
+		transform += f" translate(0 {signal.height:.15g}) scale(1 -1)"
+	use.set("transform", transform)
 	use.set("{http://www.inkscape.org/namespaces/inkscape}label", "objeto")
 
 	# The symbol is anchored at its lower-left corner before rotation.
@@ -260,16 +268,20 @@ def _signal_group(item: Señal) -> tuple[ElementTree.Element, list[Point]]:
 	})
 	desc = ElementTree.Element("{http://www.w3.org/2000/svg}desc")
 	mandos = []
-	if item.inicio_ruta:
+	if item.ertms:
+		# A pantalla (ERTMS) starts and ends no route: it only closes, and a
+		# line (Intermedia) one also normalises.
+		mandos += ["CS", "NPS"] if item.tipo_señal == TipoSeñal.Intermedia else ["CS"]
+	elif item.inicio_ruta:
 		if item.tipo_señal not in (TipoSeñal.Maniobra, TipoSeñal.Retroceso):
 			mandos += ["I", "ID", "R"]
 		mandos += ["M", "DAI", "CS", "BS", "ABS"]
 	else:
 		mandos += ["CS","NPS"]
 	mando_defecto = mandos[0]
-	if item.final_ruta:
+	if item.final_ruta and not item.ertms:
 		mandos += ["DEI","BD","ABD"]
-	if item.inicio_ruta:
+	if item.inicio_ruta and not item.ertms:
 		mandos += ["SA", "ASA", "FAI", "AFA"]
 	desc.text = f"{mando_defecto};{','.join(mandos)}"
 	group.append(desc)
@@ -313,7 +325,8 @@ def _signal_group(item: Señal) -> tuple[ElementTree.Element, list[Point]]:
 		f"{-sin(annotation_angle):.15g} {cos(annotation_angle):.15g} "
 		f"{x:.15g} {y:.15g})"
 	)
-	for caption, label, advance in (
+	# A pantalla (ERTMS) has no F (FAI) or S (sucesión automática) texts.
+	for caption, label, advance in () if item.ertms else (
 		("F", "f", 0),
 		("S", "s", 10),
 	):
@@ -536,18 +549,20 @@ def _topera_group(item: Topera):
 	ux, uy = cos(angle), sin(angle)
 	anchor_x, anchor_y = label_anchor(item)
 	center = Point(anchor_x - item.position.x, anchor_y - item.position.y)
+	# The name box continues the track from its end; the end bar closes it.
+	bar = Point(ux, uy) * topera_bar_distance(item)
 	perpendicular = Point(-uy * 10, ux * 10)
 	group = ElementTree.Element("{http://www.w3.org/2000/svg}g", {
 		"transform": f"translate({item.position.x:g} {item.position.y:g})",
 		"{http://www.inkscape.org/namespaces/inkscape}label": item.id.id,
 	})
 	line = ElementTree.Element("{http://www.w3.org/2000/svg}path", {
-		"d": f"M {center.x - perpendicular.x:g} {center.y - perpendicular.y:g} L {center.x + perpendicular.x:g} {center.y + perpendicular.y:g}",
-		"style": "fill:none;stroke:#222;stroke-width:5",
+		"d": f"M {bar.x - perpendicular.x:g} {bar.y - perpendicular.y:g} L {bar.x + perpendicular.x:g} {bar.y + perpendicular.y:g}",
+		"style": f"fill:none;stroke:#222;stroke-width:{TOPERA_BAR_WIDTH:g}",
 	})
 	group.append(line)
 	_add_item_label(group, item.id.id_corto, center.x, center.y,
-	                angle=label_angle(item))
+	                angle=label_angle(item), top_offset=TOPERA_LABEL_TOP)
 	return group
 
 
@@ -614,6 +629,15 @@ def _iga_group(item: IGA):
 	return group
 
 
+# Layer of a signal's symbol group: ERTMS virtual signals (pantallas) have
+# their own, since the CTC draws them from a different remota element (PV).
+SIGNAL_LAYERS = ("Señal", "Pantallas")
+
+
+def _signal_layer(item: Señal) -> str:
+	return "Pantallas" if item.ertms else "Señal"
+
+
 def generate_item_svg_components(item: Item, related_items=()):
 	"""Devuelve elementos SVG locales agrupados por layer, listos para cachear."""
 	if isinstance(item, SeccionVia):
@@ -647,7 +671,7 @@ def generate_item_svg_components(item: Item, related_items=()):
 		components = {}
 		if isinstance(item, Señal):
 			group, _ = _signal_group(item)
-			components["Señal"] = [group]
+			components[_signal_layer(item)] = [group]
 			if item.inicio_ruta:
 				components["IMV"] = [_imv_group(item)]
 			if item.final_ruta:
@@ -674,7 +698,7 @@ def generate_item_svg_components(item: Item, related_items=()):
 			if isinstance(item, SeccionVia):
 				continue  # Labels are local children of the section's original group.
 			if isinstance(item, Señal):
-				if layer == "Señal":
+				if layer in SIGNAL_LAYERS:
 					element.set("transform", "")
 				elif layer == "IMV":
 					center = Point(cos(item.rotation.angle) * 11, sin(item.rotation.angle) * 11)
@@ -708,7 +732,7 @@ def _export_cached_components(item, components):
 			continue
 		for component in result[layer]:
 			if isinstance(item, (Señal, Topera)):
-				if layer == "Señal" or (layer == "Destino" and isinstance(item, Topera)):
+				if layer in SIGNAL_LAYERS or (layer == "Destino" and isinstance(item, Topera)):
 					component.set("transform", f"translate({item.position.x:.15g} {item.position.y:.15g})")
 				elif layer == "FMV":
 					center = item.position - Point(cos(item.rotation.angle) * 11, sin(item.rotation.angle) * 11)
@@ -737,7 +761,7 @@ def export_svg(items: Iterable[Item]) -> str:
 	items = list(items)
 	secciones = [item for item in items if isinstance(item, SeccionVia)]
 	connections = {id(item): get_conexiones(item, secciones) for item in secciones}
-	layers = {"CV": [], "Aguja": [], "Cruzamientos": [], "Señal": [], "IMV": [], "FMV": [], "Destino": [], "Bloqueo": [], "Estación": [], "IGA": []}
+	layers = {"CV": [], "Aguja": [], "Cruzamientos": [], "Señal": [], "Pantallas": [], "IMV": [], "FMV": [], "Destino": [], "Bloqueo": [], "Estación": [], "IGA": []}
 	bounds = [None,None,None,None]
 	def update_bounds(points):
 		if isinstance(points, Point):
@@ -807,10 +831,10 @@ def export_svg(items: Iterable[Item]) -> str:
 			for layer, elements in _export_cached_components(item, cached).items():
 				layers[layer].extend(elements)
 			angle = item.rotation.angle
-			center = item.position + Point(cos(angle) * 2, sin(angle) * 2)
+			center = item.position + Point(cos(angle), sin(angle)) * (topera_bar_distance(item) + TOPERA_BAR_WIDTH / 2)
 			perpendicular = Point(-sin(angle) * 10, cos(angle) * 10)
 			update_bounds([center - perpendicular, center + perpendicular])
-			update_label_bounds(item)
+			update_label_bounds(item, top_offset=TOPERA_LABEL_TOP)
 			angle = item.rotation.angle
 			update_rotated_rect(
 				item.position - Point(cos(angle) * 11, sin(angle) * 11),

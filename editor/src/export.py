@@ -4,6 +4,7 @@ from typing import List
 from items import Item, Aguja, Cruzamiento, CvLineal, Lado, Señal, SeccionVia, Bloqueo, Topera
 from proximidad import calcular_proximidades
 from banera import calcular_bañeras
+from desviada import anular_desviadas_trayecto
 
 def conectados(first, second):
     p1, a1 = first
@@ -173,6 +174,8 @@ def generar_config_ence(itemlist: List[Item]):
                     signal_config["RutaNecesaria"] = False
                 if item.itinerarios_desviada:
                     signal_config["ItinerariosDesviada"] = True
+                if item.ertms:
+                    signal_config["ERTMS"] = True
                 if item.inicio_proximidad:
                     signal_config["InicioProximidad"] = list(item.inicio_proximidad)
             if item.final_ruta:
@@ -261,4 +264,5 @@ def generar_config_ence(itemlist: List[Item]):
     # Las proximidades no definidas a mano se calculan sobre la configuración.
     calcular_proximidades(config, sobrescribir=False)
     calcular_bañeras(config)
+    anular_desviadas_trayecto(config)
     return config
