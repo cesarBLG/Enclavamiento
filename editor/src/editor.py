@@ -49,8 +49,8 @@ from export import generar_config_ence
 from label_positions import (
     SIGNAL_ICON_HEIGHT, SIGNAL_ICON_WIDTH, label_anchor, label_angle,
     label_text_anchor, signal_foot_position, signal_label_anchor,
-    TOPERA_BAR_WIDTH, topera_bar_distance,
-    signal_label_vertical_offset,
+    TOPERA_BAR_HALF_LENGTH, topera_bar_distance, topera_length,
+    signal_label_height, signal_label_vertical_offset,
 )
 from svg.svg_export import export_svg, simbolos
 from svg.generate_junction import get_junction_bounds
@@ -406,7 +406,8 @@ class EditItemCommand:
         state = {"id": item.id, "position": Point(item.position.x, item.position.y)}
         if isinstance(item, CvLineal):
             state["lado"] = item.lado
-            state.update(tipo_cv=item.tipo_cv, offset=item.offset)
+            state.update(tipo_cv=item.tipo_cv, offset=item.offset,
+                         posicion_etiqueta=item.posicion_etiqueta)
         elif isinstance(item, Aguja):
             state["cv"] = item.cv
             state["lado"] = item.lado
@@ -439,6 +440,7 @@ class EditItemCommand:
             self.item.lado = state["lado"]
             self.item.tipo_cv = state["tipo_cv"]
             self.item.offset = state["offset"]
+            self.item.posicion_etiqueta = state.get("posicion_etiqueta", self.item.posicion_etiqueta)
         elif isinstance(self.item, Aguja):
             self.item.cv = state["cv"]
             self.item.lado = state["lado"]
@@ -1033,8 +1035,8 @@ class GridView(QGraphicsView):
                 elif isinstance(item, Topera):
                     angle = item.rotation.angle
                     ux, uy = cos(angle), sin(angle)
-                    # Name box from the track's end, then the end bar.
-                    length = topera_bar_distance(item) + TOPERA_BAR_WIDTH / 2
+                    # End bar at the track's end, then the triangle and the name box.
+                    length = topera_length(item)
                     along = ((point.x() - item.position.x) * ux
                              + (point.y() - item.position.y) * uy)
                     across = ((point.x() - item.position.x) * -uy
@@ -1082,7 +1084,7 @@ class GridView(QGraphicsView):
             )
             label_top = signal_label_vertical_offset(item)
             if (left <= local_dx <= left + 2 * text_half_width
-                    and label_top <= local_dy <= label_top + SIGNAL_ICON.height):
+                    and label_top <= local_dy <= label_top + signal_label_height(item)):
                 hits.append((0, item))
         return min(hits, key=lambda hit: hit[0])[1] if hits else None
 
@@ -1302,10 +1304,11 @@ class GridView(QGraphicsView):
                             elif isinstance(item, Topera):
                                 angle = item.rotation.angle
                                 ux, uy = cos(angle), sin(angle)
-                                center = item.position + Point(ux, uy) * topera_bar_distance(item)
-                                perpendicular = Point(-uy * 10, ux * 10)
-                                visible_points = [item.position, center - perpendicular,
-                                                  center + perpendicular]
+                                bar = item.position + Point(ux, uy) * topera_bar_distance(item)
+                                perpendicular = Point(-uy, ux) * TOPERA_BAR_HALF_LENGTH
+                                visible_points = [item.position, bar - perpendicular,
+                                                  bar + perpendicular,
+                                                  item.position + Point(ux, uy) * topera_length(item)]
                             elif isinstance(item, Bloqueo):
                                 visible_points = [item.position]
                             elif isinstance(item, Dependencia):

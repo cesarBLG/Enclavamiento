@@ -302,6 +302,9 @@ class CvLineal(SeccionVia):
         self.lado = None
         self.tipo_cv = None
         self.offset = self.length() / 2
+        # Side of the track its name stands on: "debajo" (default) or
+        # "encima" (e.g. a double track's second track, signals below it).
+        self.posicion_etiqueta = "debajo"
 
     def get_connections(self):
         return [(0, 1)]
@@ -363,7 +366,8 @@ class CvLineal(SeccionVia):
                 "points": [p.serialize() for p in self.points[1:]],
                 "lado": self.lado.name if self.lado else None,
                 "tipo_cv": self.tipo_cv,
-                "offset": self.offset}
+                "offset": self.offset,
+                "posicion_etiqueta": self.posicion_etiqueta}
 
     @classmethod
     def deserialize(cls, data, dependency):
@@ -378,6 +382,9 @@ class CvLineal(SeccionVia):
         item.tipo_cv = data.get("tipo_cv")
         if item.tipo_cv not in (None, "Estacionamiento", "Trayecto"):
             raise ValueError(f"Tipo de CV inválido para {ident.id}.")
+        item.posicion_etiqueta = data.get("posicion_etiqueta", "debajo")
+        if item.posicion_etiqueta not in ("debajo", "encima"):
+            raise ValueError(f"Posición de etiqueta inválida para {ident.id}.")
         # Older layouts stored the train's linear position under this key.
         item.offset = data.get("offset", data.get("distancia_tren", item.length() / 2))
         if not isinstance(item.offset, (int, float)) or not math.isfinite(item.offset) or not 0 <= item.offset <= item.length():

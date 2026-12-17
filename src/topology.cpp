@@ -466,10 +466,24 @@ RemotaCVX cruzamiento::get_estado_remota()
     else if (tipo == TipoMovimiento::Itinerario || tipo == TipoMovimiento::Rebase) r.CVX_EST = 1;
     else if (cv != nullptr && cv->get_state() == EstadoCV::Prenormalizado) r.CVX_EST = 3;
     else r.CVX_EST = 0;
-    r.CVX_DIR = ruta_asegurada ? (ruta_asegurada->outs.impar == 0 ? 1 : 2) : 0;
+    if (cv != nullptr && (cv->ocupacion_intempestiva || cv->is_averia())) r.CVX_DIR = 0;
+    else if (ocupacion_outs[Lado::Impar] >= 0 && ocupacion_outs[Lado::Par] >= 0) r.CVX_DIR = ocupacion_outs[Lado::Impar] == 1 ? 2 : 1;
+    else if (ruta_asegurada) r.CVX_DIR = ruta_asegurada->outs[Lado::Impar] == 1 ? 2 : 1;
+    else r.CVX_DIR = 0;
     r.CVX_DES_N = 0;
     r.CVX_DES_I = 0;
-    r.CVX_GAL = 0;
+    for (auto &[n, mov] : deslizamiento) {
+        int in = get_in(n->prev, n->dir);
+        if (in == 0) {
+            if (mov->tipo != TipoMovimiento::Maniobra) r.CVX_DES_N = 1;
+            else if (r.CVX_DES_N == 0) r.CVX_DES_N = 2;
+        } else if (in == 1) {
+            if (mov->tipo != TipoMovimiento::Maniobra) r.CVX_DES_I = 1;
+            else if (r.CVX_DES_I == 0) r.CVX_DES_I = 2;
+        }
+    }
+    if (afectada_galibo({0, 0}) || afectada_galibo({1, 1})) r.CVX_GAL = 1;
+    else r.CVX_GAL = 0;
     r.CVX_CEJES_AV = (cv != nullptr && cv->is_averia()) ? 1 : 0;
     r.CVX_CEJES_PREN = cv != nullptr && cv->get_state() == EstadoCV::Prenormalizado ? 1 : 0;
     return r;

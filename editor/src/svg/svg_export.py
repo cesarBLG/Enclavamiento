@@ -11,10 +11,12 @@ from xml.etree import ElementTree
 from export import get_conexiones
 from items import Aguja, Bloqueo, Cruzamiento, CvLineal, Dependencia, IGA, Item, Point, Señal, SeccionVia, TipoSeñal, Topera
 from label_positions import (
-	LABEL_FONT_SIZE, LABEL_SIDE_PADDING, SIGNAL_ICON_HEIGHT, SIGNAL_ICON_WIDTH,
+	LABEL_FONT_SIZE, LABEL_HEIGHT, LABEL_SIDE_PADDING, SIGNAL_ICON_HEIGHT, SIGNAL_ICON_WIDTH,
 	label_anchor, label_angle, label_background_width, label_text_anchor,
-	TOPERA_BAR_WIDTH, TOPERA_LABEL_TOP, aguja_label_offset, signal_label_vertical_offset,
-	topera_bar_distance,
+	TOPERA_BAR_COLOR, TOPERA_BAR_HALF_LENGTH, TOPERA_BAR_WIDTH, TOPERA_COLOR, TOPERA_LABEL_BACKGROUND,
+	TOPERA_LABEL_TOP, TOPERA_TRIANGLE_HALF_HEIGHT, TOPERA_TRIANGLE_LENGTH,
+	aguja_label_offset, cv_label_top, signal_label_height, signal_label_vertical_offset, topera_bar_distance, topera_length,
+	topera_triangle_start,
 )
 
 
@@ -25,6 +27,7 @@ from svg.generate_track import generate_track_svg  # pyright: ignore[reportMissi
 from svg.generate_junction import generate_junction  # pyright: ignore[reportMissingImports]
 from svg.generate_travesia import generate_travesia  # pyright: ignore[reportMissingImports]
 from svg.generate_crossing import generate_crossing  # pyright: ignore[reportMissingImports]
+from svg.track_utils import corte_recto  # pyright: ignore[reportMissingImports]
 
 
 def _aguja_label_offset(item: Aguja):
@@ -112,16 +115,27 @@ def _points_for_ports(item, connections):
 	return result
 
 
+def _add_mandos(group, mandos, mando_defecto=""):
+	"""The CTC's mandos for the element (VisorCTC reads its desc as
+	"default;mando,mando,...")."""
+	desc = ElementTree.Element("{http://www.w3.org/2000/svg}desc")
+	desc.text = f"{mando_defecto};{','.join(mandos)}"
+	group.insert(0, desc)
+
+
 def _track_group(item: CvLineal, points=None, *, include_label=True):
 	points = item.points if points is None else points
 	group = generate_track_svg([point.get_rotated(item.rotation) for point in points], name=item.id.id)
 	group.set("transform", f"translate({item.position.x:.15g} {item.position.y:.15g})")
+	# Blocking a CV: of a line CV's track circuit (BTV) on a trayecto,
+	# of the section (BIV) elsewhere.
+	_add_mandos(group, ["LC", "BTV", "DTV"] if item.tipo_cv == "Trayecto" else ["LC", "BIV", "DIV"])
 	anchor_x, anchor_y = label_anchor(item)
 	label_center = Point(anchor_x - item.position.x, anchor_y - item.position.y)
 	angle = label_angle(item)
 	if include_label:
 		_add_item_label(group, item.id.id_corto, label_center.x, label_center.y,
-		                angle=angle, top_offset=6)
+		                angle=angle, top_offset=cv_label_top(item))
 	block = simbolos["bloqueoVia"].use()
 	block_symbol = simbolos["bloqueoVia"]
 	block_angle = degrees(item.get_linear_angle(item.offset).angle)
@@ -216,9 +230,11 @@ def _travesia_group(item: Aguja, points_by_port=None, *, include_label=True):
 	group.set("{http://www.inkscape.org/namespaces/inkscape}label", item.id.id)
 	group.set("transform", f"translate({item.position.x:.15g} {item.position.y:.15g})")
 	transform = f"rotate({degrees(item.rotation.angle):g})"
-	if item.points_invertida[-1][1] < 0:
+	espejo = item.points_invertida[-1][1] < 0
+	if espejo:
 		transform += " scale(1,-1)"
-	for child in generate_travesia(radians(item.angulo), transform=transform):
+	for child in generate_travesia(radians(item.angulo), transform=transform,
+								   rotation=item.rotation.angle, espejo=espejo):
 		group.append(child)
 	for port, (points, label) in enumerate(((item.points_normal, "t3Ra"),
 									 (item.points_invertida, "t3La"))):
@@ -297,13 +313,13 @@ def _signal_group(item: Señal) -> tuple[ElementTree.Element, list[Point]]:
 	label_left = -width if text_anchor == "end" else (-width / 2 if text_anchor == "middle" else 0)
 	background = ElementTree.Element("{http://www.w3.org/2000/svg}rect", {
 		"x": f"{label_left:.15g}", "y": f"{signal_label_vertical_offset(item):.15g}",
-		"width": f"{width:.15g}", "height": f"{SIGNAL_ICON_HEIGHT:.15g}",
+		"width": f"{width:.15g}", "height": f"{signal_label_height(item):.15g}",
 		"style": "fill:#fff",
 		"transform": label_transform,
 		"{http://www.inkscape.org/namespaces/inkscape}label": "fondo_nombre",
 	})
 	text = ElementTree.Element("{http://www.w3.org/2000/svg}text", {
-		"x": "0", "y": f"{signal_label_vertical_offset(item) + SIGNAL_ICON_HEIGHT / 2:.15g}", "text-anchor": text_anchor,
+		"x": "0", "y": f"{signal_label_vertical_offset(item) + signal_label_height(item) / 2:.15g}", "text-anchor": text_anchor,
 		"dominant-baseline": "middle", "font-size": str(LABEL_FONT_SIZE),
 		"font-family": "sans-serif",
 		"textLength": f"{width - LABEL_SIDE_PADDING:.15g}",
@@ -528,7 +544,9 @@ def _crossing_group(item: Cruzamiento, points_by_port=None, *, include_label=Tru
 		),
 		"{http://www.inkscape.org/namespaces/inkscape}label": item.id.id,
 	})
-	for child in generate_crossing(radians(item.angulo)):
+	# Liberating its CV and blocking its section, as a CV; no default mando.
+	_add_mandos(group, ["LC", "BIV", "DIV"])
+	for child in generate_crossing(radians(item.angulo), rotation=item.rotation.angle):
 		group.append(child)
 	for port, (points, label) in enumerate((
 		(item.points_p1, "p1"), (item.points_p2, "p2"),
@@ -536,33 +554,61 @@ def _crossing_group(item: Cruzamiento, points_by_port=None, *, include_label=Tru
 	)):
 		if points_by_port is not None:
 			points = points_by_port[port]
+		points = [point for point in points]
+		# Ends cut as the drawing's, not the item's axes: the crossing's end
+		# on one side, the next CV or junction leg on the other.
 		group.append(generate_track_svg(
-			[point for point in points], name=label,
+			points, name=label,
+			inicio_recto=False, vec_inicio=corte_recto(
+				(points[1].x - points[0].x, points[1].y - points[0].y), item.rotation.angle),
+			fin_recto=False, vec_fin=corte_recto(
+				(points[-1].x - points[-2].x, points[-1].y - points[-2].y), item.rotation.angle),
 		))
 	if include_label:
-		_add_item_label(group, item.id.id_corto, 0, 0)
+		# Between two branches, as a travesía's (label_positions), in the
+		# group's turned frame.
+		anchor_x, anchor_y = label_anchor(item)
+		local = Point(anchor_x - item.position.x, anchor_y - item.position.y).get_rotated(-item.rotation.angle)
+		_add_item_label(group, item.id.id_corto, local.x, local.y,
+						angle=label_angle(item) - item.rotation.angle,
+						top_offset=-LABEL_HEIGHT / 2)
 	return group
 
 
 def _topera_group(item: Topera):
+	inkscape_namespace = "http://www.inkscape.org/namespaces/inkscape"
 	angle = item.rotation.angle
 	ux, uy = cos(angle), sin(angle)
 	anchor_x, anchor_y = label_anchor(item)
 	center = Point(anchor_x - item.position.x, anchor_y - item.position.y)
-	# The name box continues the track from its end; the end bar closes it.
-	bar = Point(ux, uy) * topera_bar_distance(item)
-	perpendicular = Point(-uy * 10, ux * 10)
+
+	def point(along, across):
+		# Along the track outwards from its end, and across it.
+		return f"{ux * along - uy * across:g} {uy * along + ux * across:g}"
+	# From the track's end: the end bar, the triangle, then the name box.
 	group = ElementTree.Element("{http://www.w3.org/2000/svg}g", {
 		"transform": f"translate({item.position.x:g} {item.position.y:g})",
-		"{http://www.inkscape.org/namespaces/inkscape}label": item.id.id,
+		f"{{{inkscape_namespace}}}label": item.id.id,
 	})
-	line = ElementTree.Element("{http://www.w3.org/2000/svg}path", {
-		"d": f"M {bar.x - perpendicular.x:g} {bar.y - perpendicular.y:g} L {bar.x + perpendicular.x:g} {bar.y + perpendicular.y:g}",
-		"style": f"fill:none;stroke:#222;stroke-width:{TOPERA_BAR_WIDTH:g}",
+	bar = topera_bar_distance(item)
+	ElementTree.SubElement(group, "{http://www.w3.org/2000/svg}path", {
+		"d": f"M {point(bar, -TOPERA_BAR_HALF_LENGTH)} L {point(bar, TOPERA_BAR_HALF_LENGTH)}",
+		"style": f"fill:none;stroke:{TOPERA_BAR_COLOR};stroke-width:{TOPERA_BAR_WIDTH:g}",
+		f"{{{inkscape_namespace}}}label": "topera",
 	})
-	group.append(line)
+	base = topera_triangle_start(item)
+	ElementTree.SubElement(group, "{http://www.w3.org/2000/svg}path", {
+		"d": (f"M {point(base, -TOPERA_TRIANGLE_HALF_HEIGHT)} "
+		      f"L {point(base + TOPERA_TRIANGLE_LENGTH, 0)} "
+		      f"L {point(base, TOPERA_TRIANGLE_HALF_HEIGHT)} Z"),
+		"style": f"fill:{TOPERA_COLOR};stroke:none",
+		f"{{{inkscape_namespace}}}label": "triangulo",
+	})
 	_add_item_label(group, item.id.id_corto, center.x, center.y,
 	                angle=label_angle(item), top_offset=TOPERA_LABEL_TOP)
+	background, text = group[-2], group[-1]
+	background.set("style", f"fill:{TOPERA_LABEL_BACKGROUND}")
+	text.set("fill", TOPERA_COLOR)
 	return group
 
 
@@ -786,15 +832,12 @@ def export_svg(items: Iterable[Item]) -> str:
 		update_bounds(center + corner.get_rotated(angle) for corner in corners)
 	def update_label_bounds(item, top_offset=0, height=14, width=None):
 		width = label_background_width(item.id.id_corto) if width is None else width
-		if isinstance(item, Cruzamiento):
-			anchor_x, anchor_y = item.position.x, item.position.y
-		else:
-			anchor_x, anchor_y = label_anchor(item)
+		anchor_x, anchor_y = label_anchor(item)
 		if isinstance(item, Señal):
 			text_anchor = label_text_anchor(item)
 			x_offset = -width if text_anchor == "end" else (-width / 2 if text_anchor == "middle" else 0)
 			update_rotated_rect(
-				Point(anchor_x, anchor_y), width, SIGNAL_ICON_HEIGHT, label_angle(item),
+				Point(anchor_x, anchor_y), width, signal_label_height(item), label_angle(item),
 				x_offset=x_offset, y_offset=signal_label_vertical_offset(item),
 			)
 		else:
@@ -831,9 +874,11 @@ def export_svg(items: Iterable[Item]) -> str:
 			for layer, elements in _export_cached_components(item, cached).items():
 				layers[layer].extend(elements)
 			angle = item.rotation.angle
-			center = item.position + Point(cos(angle), sin(angle)) * (topera_bar_distance(item) + TOPERA_BAR_WIDTH / 2)
-			perpendicular = Point(-sin(angle) * 10, cos(angle) * 10)
-			update_bounds([center - perpendicular, center + perpendicular])
+			direction = Point(cos(angle), sin(angle))
+			bar = item.position + direction * topera_bar_distance(item)
+			perpendicular = Point(-sin(angle), cos(angle)) * TOPERA_BAR_HALF_LENGTH
+			update_bounds([bar - perpendicular, bar + perpendicular,
+			               item.position + direction * topera_length(item)])
 			update_label_bounds(item, top_offset=TOPERA_LABEL_TOP)
 			angle = item.rotation.angle
 			update_rotated_rect(
@@ -873,14 +918,14 @@ def export_svg(items: Iterable[Item]) -> str:
 			group = _crossing_group(item, _points_for_ports(item, connections[id(item)]), include_label=False)
 			group.extend(_export_cached_components(item, cached).get("Cruzamientos", []))
 			layers["Cruzamientos"].append(group)
-			update_label_bounds(item)
+			update_label_bounds(item, top_offset=-LABEL_HEIGHT / 2)
 		elif isinstance(item, CvLineal):
 			absolute = [item.position + point.get_rotated(item.rotation) for point in item.points]
 			update_bounds(absolute)
 			group = _track_group(item, _points_for_ports(item, connections[id(item)])[0], include_label=False)
 			group.extend(_export_cached_components(item, cached).get("CV", []))
 			layers["CV"].append(group)
-			update_label_bounds(item, top_offset=6)
+			update_label_bounds(item, top_offset=cv_label_top(item))
 	if bounds[0] is not None:
 		min_x, min_y, max_x, max_y = bounds
 		width = max_x - min_x or 1

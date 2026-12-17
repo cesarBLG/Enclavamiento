@@ -6,6 +6,20 @@ def dot(v1, v2):
     """Calculates the dot product of two 2D vectors represented as tuples."""
     return v1[0] * v2[0] + v1[1] * v2[1]
 
+def corte_recto(direccion, rotation=0.0, espejo=False):
+    """Local cut direction (generate_track_points' vec_inicio/vec_fin) for
+    an end cut "recto" in the drawing, not in the item's own axes: upright
+    across a mostly level segment, level across a steep one, once the item
+    is drawn mirrored (espejo: scale(1,-1)) and then turned by rotation
+    (radians, as SVG rotate). The outer ends of a crossing or travesía
+    must so meet the CVs and legs next to them, cut so in the drawing."""
+    c, s = math.cos(rotation), math.sin(rotation)
+    dx, dy = direccion[0], -direccion[1] if espejo else direccion[1]
+    wx, wy = c * dx - s * dy, s * dx + c * dy
+    bx, by = (1.0, 0.0) if abs(wy) < abs(wx) else (0.0, 1.0)
+    lx, ly = c * bx + s * by, -s * bx + c * by
+    return (lx, -ly if espejo else ly)
+
 def generate_track_points(points, generator=[-4.5, -3.5, -3.5, -2.5, -2.5, 2.5, 2.5, 3.5, 3.5, 4.5, -1.25, 1.25], *, inicio_recto=True, fin_recto=True, vec_inicio=None, vec_fin=None):
     npoints = len(points)
     coords = []

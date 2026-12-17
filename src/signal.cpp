@@ -75,7 +75,7 @@ señal_fundamental_impl::señal_fundamental_impl(const id_elemento &id, const js
         }
     }
     combinaciones_focos = parametros.combinaciones_focos;
-    deteccion_fusion_fria = j.value("DetecciónFusiónFría", false);
+    deteccion_fusion_fria = j.value("DetecciónFusiónFría", true);
 
     if (aspectos_disponibles.empty()) {
         if (clase == ClaseSeñal::Avanzada) {

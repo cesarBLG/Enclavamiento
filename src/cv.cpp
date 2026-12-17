@@ -52,8 +52,8 @@ cv_impl_cejes::cv_impl_cejes(const id_elemento &id, const json &j) : cv_impl(id,
     num_ejes = {0, 0};
     ultimo_eje = {0, 0};
     ultimo_tren_liberado = {{0, 0}, {0,0}};
-    tiempo_auto_prenormalizacion = parametros.diferimetro_prenormalizacion_cv;
-    tiempo_auto_prenormalizacion_tren = parametros.diferimetro_prenormalizacion_cv_tren;
+    tiempo_auto_prenormalizacion = j.value("PrenormalizaciónCV", parametros.diferimetro_prenormalizacion_cv / 1000) * 1000;
+    tiempo_auto_prenormalizacion_tren = j.value("PrenormalizaciónCVTren", parametros.diferimetro_prenormalizacion_cv_tren / 1000) * 1000;
     fraccion_ejes_prenormalizacion = parametros.fraccion_ejes_prenormalizacion;
     normalizado = cejes.empty();
     perdida_secuencia = false;

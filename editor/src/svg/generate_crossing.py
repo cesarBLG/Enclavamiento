@@ -63,7 +63,11 @@ def get_crossing_bounds(angle):
     ]
 
 
-def generate_crossing(angle, av=False):
+corte_recto = track_utils.corte_recto
+
+
+def generate_crossing(angle, av=False, rotation=0.0):
+    """rotation: the item's, in radians, for its outer ends (corte_recto)."""
     # Define constants as before
     track_width = 5.0
     desliz_width = 1.0
@@ -148,12 +152,14 @@ def generate_crossing(angle, av=False):
     paths += gen_path([(track_width / 2 / math.sin(angle), 0), (track_width / 2 / math.sin(angle) + tA_length, 0)], [-track_width/2, track_width/2], 'tA1', 'tA2', vec_inicio=vcut, vec_fin=vcut, inicio_recto=False, fin_recto=False)
     paths += gen_track([(track_width / 2 / math.sin(angle) + tA_length, 0), (track_width / 2 / math.sin(angle) + tA_length + tB_length, 0)], 'tB1', 'tB2', vec_inicio=vcut, vec_fin=vcut, inicio_recto=False, fin_recto=False)
     if angle < 89*math.pi/180:
-        paths += gen_track([(track_width / 2 / math.sin(angle) + tA_length + tB_length, 0),(track_width / 2 / math.sin(angle) + tA_length + tB_length + (track_width+desliz_pos+desliz_width/2) * cotan, 0)], 'tC1', 'tC2', vec_inicio=vcut, inicio_recto=False)
+        paths += gen_track([(track_width / 2 / math.sin(angle) + tA_length + tB_length, 0),(track_width / 2 / math.sin(angle) + tA_length + tB_length + (track_width+desliz_pos+desliz_width/2) * cotan, 0)], 'tC1', 'tC2', vec_inicio=vcut, inicio_recto=False,
+                           vec_fin=corte_recto((1.0, 0.0), rotation), fin_recto=False)
 
     paths += gen_path([(track_width / 2 * cotan, track_width / 2), (track_width / 2 * cotan + vec[0] * tA_length, track_width / 2 + vec[1] * tA_length)], [-track_width/2, track_width/2], 'tA3', 'tA4')
     paths += gen_track([(track_width / 2 * cotan + vec[0] * tA_length, track_width / 2 + vec[1] * tA_length), (track_width / 2 * cotan + vec[0] * (tA_length+tB_length), track_width / 2 + vec[1] * (tA_length+tB_length))], 'tB3', 'tB4')
     if angle < 89*math.pi/180:
-        paths += gen_track([(track_width / 2 * cotan + vec[0] * (tA_length + tB_length), track_width / 2 + vec[1] * (tA_length+tB_length)), (track_width / 2 * cotan + vec[0] * (tA_length + tB_length + (track_width+desliz_pos+desliz_width/2) * cotan), track_width / 2 + vec[1] * (tA_length + tB_length + (track_width+desliz_pos+desliz_width/2) * cotan))], 'tC3', 'tC4', fin_recto=False)
+        paths += gen_track([(track_width / 2 * cotan + vec[0] * (tA_length + tB_length), track_width / 2 + vec[1] * (tA_length+tB_length)), (track_width / 2 * cotan + vec[0] * (tA_length + tB_length + (track_width+desliz_pos+desliz_width/2) * cotan), track_width / 2 + vec[1] * (tA_length + tB_length + (track_width+desliz_pos+desliz_width/2) * cotan))], 'tC3', 'tC4',
+                           vec_fin=corte_recto(vec, rotation), fin_recto=False)
 
     if av:
         group = create_group("bv")
