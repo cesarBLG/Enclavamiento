@@ -537,6 +537,7 @@ void to_json(json &j, const estado_fin_ruta &estado)
     j["ME"] = estado.me_pendiente;
     if (estado.fin_diferimetro) j["FinDiferimetro"] = *estado.fin_diferimetro;
     if (estado.señal_inicio.id != "") j["SeñalInicio"] = estado.señal_inicio.id;
+    if (estado.alternativo) j["Alternativo"] = *estado.alternativo;
 }
 void from_json(const json &j, estado_fin_ruta &estado)
 {
@@ -548,6 +549,7 @@ void from_json(const json &j, estado_fin_ruta &estado)
     estado.deslizamiento = j.value("Deslizamiento", false);
     if (j.contains("FinDiferimetro"))estado.fin_diferimetro = j["FinDiferimetro"];
     estado.señal_inicio = id_elemento(j.value("SeñalInicio", ""));
+    estado.alternativo = j.contains("Alternativo") ? std::optional<int>(j["Alternativo"].get<int>()) : std::nullopt;
 }
 void from_json(const json &j, parametros_predeterminados &params)
 {

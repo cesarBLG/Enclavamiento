@@ -69,7 +69,8 @@ ruta::ruta(const std::string &estacion, const json &j)
 {}
 ruta::ruta(const std::string &estacion, const json &j, std::string id_tipo_)
     : movimiento(estacion, j["Tipo"], id_tipo_+" "+estacion+" "+j["Inicio"].get<std::string>()+" "+j["Destino"].get<std::string>(), true),
-      id_inicio(j["Inicio"]), id_destino(j["Destino"]), id_tipo(std::move(id_tipo_)), ertms(j.value("ERTMS", false))
+      id_inicio(j["Inicio"]), id_destino(j["Destino"]), id_tipo(std::move(id_tipo_)), ertms(j.value("ERTMS", false)),
+      alternativo(j.contains("Alternativo") ? std::optional<int>(j["Alternativo"].get<int>()) : std::nullopt)
 {
     id_elemento id_señal(estacion, id_inicio);
     if (señal_impls.find(id_señal) == señal_impls.end()) {

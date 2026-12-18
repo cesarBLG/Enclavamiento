@@ -99,6 +99,7 @@ public:
     const std::string id_destino;
     const std::string id_tipo;
     const bool ertms;
+    const std::optional<int> alternativo;
     std::optional<id_elemento> bloqueo_salida;
 
     bool anulacion_bloqueo_pendiente = false;
@@ -195,6 +196,7 @@ public:
         e.bloqueo_destino = destino->bloqueo_destino;
         e.me_pendiente = destino->me_pendiente;
         e.tipo = tipo;
+        e.alternativo = alternativo;
         e.deslizamiento = diferimetro_deslizamiento != nullptr;
         if (diferimetro_deslizamiento) e.fin_diferimetro = diferimetro_deslizamiento->time;
         else if (diferimetro_dei) e.fin_diferimetro = diferimetro_dei->time;

@@ -4,7 +4,8 @@ bloqueo::bloqueo(const std::string &estacion, const json &j) : estacion(estacion
 tipo(j.value("Tipo", TipoBloqueo::BAU)), bloqueo_emisor(lado == Lado::Impar ? EstadoBloqueo::BloqueoImpar : EstadoBloqueo::BloqueoPar), bloqueo_receptor(lado == Lado::Par ? EstadoBloqueo::BloqueoImpar : EstadoBloqueo::BloqueoPar)
 {
     me_pendiente = false;
-    if (tipo != TipoBloqueo::BAU && tipo != TipoBloqueo::BLAU) sentido_preferente = j["SentidoPreferente"];
+    if (tipo == TipoBloqueo::BAD || tipo == TipoBloqueo::BLAD) sentido_preferente = j.at("SentidoPreferente").get<Lado>();
+    else if ((tipo == TipoBloqueo::BAB || tipo == TipoBloqueo::BLAB) && j.contains("SentidoPreferente")) sentido_preferente = j["SentidoPreferente"].get<Lado>();
     if (tipo == TipoBloqueo::BAD || tipo == TipoBloqueo::BLAD) estado_inicial = sentido_preferente == Lado::Impar ? EstadoBloqueo::BloqueoImpar : EstadoBloqueo::BloqueoPar;
     else estado_inicial = EstadoBloqueo::Desbloqueo;
     for (auto &cv : j["CVs"]) {

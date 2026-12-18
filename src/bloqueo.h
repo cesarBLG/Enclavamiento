@@ -2,6 +2,7 @@
 #include <enclavamiento.h>
 #include <vector>
 #include <map>
+#include <optional>
 #include "remota.h"
 #include "topology.h"
 #include "mqtt.h"
@@ -25,7 +26,7 @@ public:
     bool normalizacion_escape_auto = false;
     bool supervisar_secuencia = false;
 protected:
-    Lado sentido_preferente;
+    std::optional<Lado> sentido_preferente;
     EstadoBloqueo estado_inicial;
     std::vector<seccion_via*> cvs;
     cv* cv_entrada = nullptr;

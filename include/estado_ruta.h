@@ -18,6 +18,7 @@ struct estado_fin_ruta
 {
     id_elemento señal_inicio;
     TipoMovimiento tipo = TipoMovimiento::Ninguno;
+    std::optional<int> alternativo;
     bool supervisada = false;
     bool deslizamiento = false;
     bool bloqueo_destino = false;
