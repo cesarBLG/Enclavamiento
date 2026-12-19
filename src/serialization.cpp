@@ -551,6 +551,45 @@ void from_json(const json &j, estado_fin_ruta &estado)
     estado.señal_inicio = id_elemento(j.value("SeñalInicio", ""));
     estado.alternativo = j.contains("Alternativo") ? std::optional<int>(j["Alternativo"].get<int>()) : std::nullopt;
 }
+void to_json(json &j, const estado_reserva_seccion &reserva)
+{
+    j["Tipo"] = reserva.tipo;
+    if (reserva.destino.id != "") j["Destino"] = reserva.destino.id;
+    if (reserva.alternativo) j["Alternativo"] = *reserva.alternativo;
+    if (reserva.lado) j["Lado"] = *reserva.lado;
+    j["Outs"] = reserva.outs;
+}
+void from_json(const json &j, estado_reserva_seccion &reserva)
+{
+    reserva.tipo = j.value("Tipo", TipoMovimiento::Ninguno);
+    reserva.destino = id_elemento(j.value("Destino", ""));
+    reserva.alternativo = j.contains("Alternativo") ? std::optional<int>(j["Alternativo"].get<int>()) : std::nullopt;
+    reserva.lado = j.contains("Lado") ? std::optional<Lado>(j["Lado"].get<Lado>()) : std::nullopt;
+    reserva.outs = j.value("Outs", lados<int>({-1, -1}));
+}
+void to_json(json &j, const estado_seccion &estado)
+{
+    j["EstadoCV"] = estado.estado_cv;
+    j["OcupaciónIntempestiva"] = estado.ocupacion_intempestiva;
+    if (estado.reserva) j["Reserva"] = *estado.reserva;
+    j["BV"] = estado.bv;
+    j["ME"] = estado.me_pendiente;
+}
+void from_json(const json &j, estado_seccion &estado)
+{
+    if (j == "desconexion") {
+        estado = estado_seccion();
+        estado.estado_cv = EstadoCV::Ocupado;
+        estado.sin_datos = true;
+        return;
+    }
+    estado.sin_datos = false;
+    estado.estado_cv = j.value("EstadoCV", EstadoCV::Ocupado);
+    estado.ocupacion_intempestiva = j.value("OcupaciónIntempestiva", false);
+    estado.reserva = j.contains("Reserva") ? std::optional<estado_reserva_seccion>(j["Reserva"].get<estado_reserva_seccion>()) : std::nullopt;
+    estado.bv = j.value("BV", false);
+    estado.me_pendiente = j.value("ME", false);
+}
 void from_json(const json &j, parametros_predeterminados &params)
 {
     params.diferimetro_dai0 = j.value("DiferímetroDAI0", 20) * 1000;

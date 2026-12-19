@@ -38,6 +38,7 @@ Si el ID contiene barras (/), se cambiarán por guiones bajos (_)
   por dos puntos (:).
 - cv/+/+/state: JSON object, estado de ocupación del CV
 - signal/+/+/state: JSON object, aspecto de la señal
+- seccion/+/+/state: JSON object, estado de la sección de vía
 - bloqueo/*estacion1*/*estacion2*\[*via*\]/state: JSON object, estado del bloqueo en *estacion1*
   hacia *estacion2*
 - bloqueo/*estacion1*/*estacion2*\[*via*\]/colateral: JSON object, transmisión a la *estacion1*

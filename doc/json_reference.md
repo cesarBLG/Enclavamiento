@@ -194,7 +194,7 @@ Cada bloqueo es un objeto de un array.
 | `Vía` | cadena | `""` | En vía doble o múltiple, distingue las vías entre las dos dependencias. |
 | `Lado` | `Lado` | — | **Obligatorio.** Sentido del bloqueo emisor. |
 | `Tipo` | `BAU`, `BAD`, `BAB`, `BLAU`, `BLAD` o `BLAB` | `BAU` | Modalidad de bloqueo. |
-| `SentidoPreferente` | `Lado` | — | **Obligatorio** salvo en `BAU` y `BLAU`. Determina el estado inicial de `BAD` y `BLAD`, inhibe el desbloqueo automático en ese sentido. |
+| `SentidoPreferente` | `Lado` | — | **Obligatorio** en `BAD` y `BLAD`, opcional en `BAB` y `BLAB`; no se usa en `BAU` ni `BLAU`. Determina el estado inicial de `BAD` y `BLAD`, inhibe el desbloqueo automático en ese sentido. Si se omite en `BAB` o `BLAB`, ningún sentido es preferente y el desbloqueo automático actúa en ambos. |
 | `CVs` | array de referencias a secciones | — | **Obligatorio.** Secciones del trayecto de bloqueo, empezando por el más cercano a la estación. |
 | `CVsEntrada` | entero | 1 | Número de CVs de entrada/agujas para detectar escapes de material. |
 | `Deslizamiento` | booleano | `ParámetrosPredeterminados.DeslizamientoBloqueo` | Indica si la señal avanzada debe mostrar parada con maniobra de salida. |

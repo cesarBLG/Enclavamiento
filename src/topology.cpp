@@ -2,7 +2,7 @@
 #include "ruta.h"
 #include "items.h"
 #include "pn_enclavado.h"
-seccion_via::seccion_via(const id_elemento &id, const json &j, TipoSeccion tipo) : id(id), bloqueo_asociado(j.contains("Bloqueo") ? std::optional<id_elemento>(id_elemento::from_default_dep(j["Bloqueo"], id.dependencia)) : std::nullopt), tipo(tipo)
+seccion_via::seccion_via(const id_elemento &id, const json &j, TipoSeccion tipo) : id(id), bloqueo_asociado(j.contains("Bloqueo") ? std::optional<id_elemento>(id_elemento::from_default_dep(j["Bloqueo"], id.dependencia)) : std::nullopt), tipo(tipo), topic("seccion/"+id_to_mqtt(id.id)+"/state")
 {
     if (tipo == TipoSeccion::Lineal || tipo == TipoSeccion::Cruzamiento) {
         for (int i=0; i<(tipo == TipoSeccion::Cruzamiento ? 2 : 1); i++) {
@@ -415,6 +415,36 @@ int seccion_via::get_out(seccion_via* next, Lado dir)
         }
     }
     return -1;
+}
+estado_seccion seccion_via::get_estado()
+{
+    estado_seccion e;
+    if (ruta_asegurada) {
+        estado_reserva_seccion r;
+        auto *mov = ruta_asegurada->ruta_asegurada;
+        r.tipo = mov->tipo;
+        if (mov->es_ruta) {
+            auto *rt = (ruta*)mov;
+            r.destino = rt->get_destino()->id;
+            r.alternativo = rt->alternativo;
+        }
+        r.lado = ruta_asegurada->lado;
+        r.outs = ruta_asegurada->outs;
+        e.reserva = r;
+    } else if (bloqueo_asociado && (bloqueo_act.estado == EstadoBloqueo::BloqueoImpar || bloqueo_act.estado == EstadoBloqueo::BloqueoPar)) {
+        estado_reserva_seccion r;
+        r.tipo = TipoMovimiento::Itinerario;
+        r.lado = bloqueo_act.estado == EstadoBloqueo::BloqueoImpar ? Lado::Impar : Lado::Par;
+        r.outs = {0, 0};
+        e.reserva = r;
+    }
+    if (cv_seccion != nullptr) {
+        e.estado_cv = cv_seccion->get_state();
+        e.ocupacion_intempestiva = cv_seccion->ocupacion_intempestiva;
+    }
+    e.bv = bloqueo_seccion;
+    e.me_pendiente = me_pendiente;
+    return e;
 }
 RemotaCV seccion_via::get_estado_remota()
 {

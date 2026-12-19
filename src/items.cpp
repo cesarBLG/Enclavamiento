@@ -595,6 +595,10 @@ void init_items(const json &j)
     for (auto &kvp : pns) {
         managed_topics.insert(kvp.second->topic);
     }
+    for (auto &kvp : secciones) {
+        if (kvp.second == nullptr || kvp.first != kvp.second->id) continue; // Omitir alias
+        managed_topics.insert(kvp.second->topic);
+    }
     managed_topics.insert("remota/"+name);
     std::stringstream topicstr;
     for (auto &top : managed_topics) {
@@ -626,6 +630,10 @@ void loop_items()
     for (auto &kvp : destinos_ruta) {
         kvp.second->update();
     }
+    for (auto &kvp : secciones) {
+        if (kvp.second == nullptr || kvp.first != kvp.second->id) continue; // Omitir alias
+        kvp.second->update();
+    }
     int64_t now = get_milliseconds();
     if (now - last_sent_state > 30000) {
         for (auto &kvp : cv_impls) {
@@ -647,6 +655,10 @@ void loop_items()
             kvp.second->send_state();
         }
         for (auto &kvp : pns) {
+            kvp.second->send_state();
+        }
+        for (auto &kvp : secciones) {
+            if (kvp.second == nullptr || kvp.first != kvp.second->id) continue; // Omitir alias
             kvp.second->send_state();
         }
         remota_sendall();

@@ -90,6 +90,7 @@ public:
     const id_elemento id;
     std::optional<id_elemento> bloqueo_asociado;
     const TipoSeccion tipo;
+    const std::string topic;
     id_elemento id_cv;
 
     std::set<pn_enclavado*> pns;
@@ -119,6 +120,8 @@ protected:
 
     bool me_pendiente = false;
     bool bloqueo_seccion = false;
+
+    estado_seccion estado_enviado;
 public:
     seccion_via(const id_elemento &id, const json &j, TipoSeccion tipo=TipoSeccion::Lineal);
     virtual ~seccion_via() = default;
@@ -270,6 +273,16 @@ public:
         return velocidad_agujas::max();
     }
     RemotaCV get_estado_remota();
+    estado_seccion get_estado();
+    void send_state()
+    {
+        estado_enviado = get_estado();
+        send_message(topic, json(estado_enviado).dump());
+    }
+    void update()
+    {
+        if (get_estado() != estado_enviado) send_state();
+    }
     void asociar_bloqueo(const id_elemento &id)
     {
         bloqueo_asociado = id;
