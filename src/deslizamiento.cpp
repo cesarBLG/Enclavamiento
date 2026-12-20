@@ -227,8 +227,9 @@ void nodo_deslizamiento::cambio_activacion(bool accesible, bool acceso_impedido)
     }
     for (auto &n : next) {
         int out1 = seccion->get_out(n->seccion, dir);
-        n->cambio_activacion(out == out1, out != out1 && enclavada_correcta);
+        n->cambio_activacion(accesible && (out == out1 || seccion->all_outs[dir][in].size() == 1), acceso_impedido || (out != out1 && enclavada_correcta));
     }
+    if (this->accesible != accesible) remota_cambio_elemento("sec", seccion->id);
     this->accesible = accesible;
     this->acceso_impedido = acceso_impedido;
 }
@@ -303,6 +304,7 @@ void ruta_deslizamiento::update()
             }
         }
     }
+    root->cambio_activacion(true, false);
 }
 bool nodo_deslizamiento::cv_libres()
 {

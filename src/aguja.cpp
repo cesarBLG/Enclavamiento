@@ -125,11 +125,11 @@ RespuestaMando aguja::mando(const std::string &cmd, int me)
             update();
             return RespuestaMando::Aceptado;
         }
-    } else if (cmd == "MA" || cmd == "AN" || cmd == "AI") {
+    } else if (cmd == "MA" || cmd == "MAG" || cmd == "AN" || cmd == "AI") {
         PosicionAguja pos;
-        if (cmd == "AN" || (cmd == "MA" && !mandada && comprobacion && *comprobacion == PosicionAguja::Invertida) || (cmd == "MA" && mandada && mandada->first == PosicionAguja::Invertida))
+        if (cmd == "AN" || ((cmd == "MA" || cmd == "MAG") && !mandada && comprobacion && *comprobacion == PosicionAguja::Invertida) || ((cmd == "MA" || cmd == "MAG") && mandada && mandada->first == PosicionAguja::Invertida))
             pos = PosicionAguja::Normal;
-        else if (cmd == "AI" || (cmd == "MA" && !mandada && comprobacion && *comprobacion == PosicionAguja::Normal) || (cmd == "MA" && mandada && mandada->first == PosicionAguja::Normal))
+        else if (cmd == "AI" || ((cmd == "MA" || cmd == "MAG") && !mandada && comprobacion && *comprobacion == PosicionAguja::Normal) || ((cmd == "MA" || cmd == "MAG") && mandada && mandada->first == PosicionAguja::Normal))
             pos = PosicionAguja::Invertida;
         else
             return RespuestaMando::OrdenRechazada;
@@ -192,10 +192,12 @@ RemotaAG aguja::get_estado_remota()
     r.AG_DES_N = 0;
     r.AG_DES_I = 0;
     for (auto &[n, mov] : deslizamiento) {
+        if (!n->accesible) continue;
         std::optional<PosicionAguja> pos;
         auto &posicion_aparatos = n->deslizamiento->deslizamientos_orientados[n->deslizamiento->deslizamiento_activo];
         auto it = posicion_aparatos.find(this);
         if (it != posicion_aparatos.end()) pos = get_posicion(it->second);
+        else if (comprobacion) pos = comprobacion;
 
         int in = get_in(n->prev, n->dir);
         bool norm = false;

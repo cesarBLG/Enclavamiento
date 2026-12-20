@@ -21,12 +21,12 @@ std::map<std::string, dependencia*> dependencias;
 std::map<id_elemento, pn_enclavado*> pns;
 parametros_predeterminados parametros;
 
-std::set<std::string> comandos_ruta = {"I","A","A1","A2","ER","ERA","ERA1","ERA2","R","RA","RA1","RA2","M","FAI","ID"};
+std::set<std::string> comandos_ruta = {"I","A","A1","A2","ER","ERA","ERA1","ERA2","R","RA","RA1","RA2","M","MA","MA1","MA2","FAI","ID"};
 std::set<std::string> comandos_señal = {"CS","CSEÑ","NPS","BS","ABS","DS","SA","ASA","DAI","DAB","AFA"};
 std::set<std::string> comandos_destino = {"BDE","BD","ABDE","ABD","BDS","ABDS","DEI"};
 std::set<std::string> comandos_bloqueo = {"B","AB","CSB","NSB","PB","APB","NB","AS","AAS","CSP"};
 std::set<std::string> comandos_seccion = {"BV","BIV","ABV","DIV","FO","AFO"};
-std::set<std::string> comandos_aguja = {"MA","AN","AI","MAT","ATN","ATI","MAE","ANE","AIE","BA","ABA","BIA","DIA"};
+std::set<std::string> comandos_aguja = {"MAG","AN","AI","MAT","ATN","ATI","MAE","ANE","AIE","BA","ABA","BIA","DIA"};
 std::set<std::string> comandos_cv = {"BTV","ABTV","DTV","LC"};
 std::set<std::string> comandos_ignorar_mando = {"C", "TML", "TME", "CML", "RML", "ME", "BL"};
 std::set<std::string> comandos_ctc = {"C", "L", "AS", "AAS"};

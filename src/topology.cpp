@@ -475,7 +475,8 @@ RemotaCV seccion_via::get_estado_remota()
     else if (estado == EstadoCV::Prenormalizado) r.CV_EST = 3;
     else r.CV_EST = 0;
     r.CV_DES = 0;
-    for (auto &[_, mov] : deslizamiento) {
+    for (auto &[n, mov] : deslizamiento) {
+        if (!n->accesible) continue;
         if (mov->tipo != TipoMovimiento::Maniobra) r.CV_DES = 1;
         else if (r.CV_DES == 0) r.CV_DES = 2;
     }
