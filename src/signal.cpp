@@ -24,7 +24,7 @@ señal_fundamental_impl::señal_fundamental_impl(const id_elemento &id, const js
             asps[aspecto_extendido(Aspecto::IndicadoraDesviada)] = Aspecto::ViaLibre;
         } else {
             if (asps.empty())
-                asps[aspecto_extendido(Aspecto::ParadaDiferida)] = Aspecto::ViaLibre;
+                asps[aspecto_extendido(clase == ClaseSeñal::Virtual ? Aspecto::ParadaSelectivaDestellos : Aspecto::ParadaDiferida)] = Aspecto::ViaLibre;
             if (asps.upper_bound(aspecto_extendido(Aspecto::Parada)) == asps.begin()) {
                 asps[aspecto_extendido(Aspecto::Parada)] = clase == ClaseSeñal::Virtual ? Aspecto::ParadaSelectiva : Aspecto::AnuncioParada;
             }
