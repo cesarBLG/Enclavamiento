@@ -501,6 +501,8 @@ void señal_impl::determinar_aspecto()
 
     // Las señales de retroceso, maniobra y pantallas virtuales propagan el aspecto máximo de apertura requerido por la siguiente señal siguiente
     if (tipo == TipoSeñal::Maniobra || tipo == TipoSeñal::Retroceso || clase == ClaseSeñal::Virtual) {
+        if (ruta_activa != nullptr && ruta_activa->tipo == TipoMovimiento::Rebase && aspecto == Aspecto::Parada)
+            aspecto_maximo_anterior_señal = Aspecto::Parada;
         aspecto_maximo_anterior_señal = std::min(aspecto_maximo_anterior_señal, aspecto_requerido_siguiente);
         desviada_propagada = agujas;
         id_señal_focos = sig_señal_focos != nullptr ? sig_señal_focos->id : id_elemento();

@@ -21,7 +21,7 @@ std::map<std::string, dependencia*> dependencias;
 std::map<id_elemento, pn_enclavado*> pns;
 parametros_predeterminados parametros;
 
-std::set<std::string> comandos_ruta = {"I","A","A1","A2","ER","ERA","ERA1","ERA2","R","RA","RA1","RA2","M","MA","MA1","MA2","FAI","ID"};
+std::set<std::string> comandos_ruta = {"I","A","A1","A2","A3","A4","ER","ERA","ERA1","ERA2","ERA3","ERA4","R","RA","RA1","RA2","RA3","RA4","M","MA","MA1","MA2","MA3","MA4","FAI","ID"};
 std::set<std::string> comandos_señal = {"CS","CSEÑ","NPS","BS","ABS","DS","SA","ASA","DAI","DAB","AFA"};
 std::set<std::string> comandos_destino = {"BDE","BD","ABDE","ABD","BDS","ABDS","DEI"};
 std::set<std::string> comandos_bloqueo = {"B","AB","CSB","NSB","PB","APB","NB","AS","AAS","CSP"};
