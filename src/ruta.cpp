@@ -937,6 +937,17 @@ void movimiento::disolver()
     }
     mandada = false;
     formada = false;
+    // Recalcular deslizamientos afectados por la ruta y los activos que discurren
+    // por sus aparatos, cuya orientación pudo elegirse por estar enclavados por esta ruta
+    std::set<ruta_deslizamiento*> deslizamientos;
+    for (auto &[desliz, id] : deslizamientos_afectados) {
+        deslizamientos.insert(desliz);
+    }
+    for (auto &[ag, pos] : posicion_aparatos) {
+        for (auto *nodo : ag->get_deslizamiento_potencial()) {
+            deslizamientos.insert(nodo->deslizamiento);
+        }
+    }
     for (auto *sec : secciones_aseguradas) {
         sec->liberar(this);
     }
@@ -944,9 +955,10 @@ void movimiento::disolver()
         ag->liberar(this);
     }
     secciones_aseguradas.clear();
-    for (auto &[desliz,id] : deslizamientos_afectados) {
-        id = desliz->compatible(nullptr);
-        desliz->activar(id);
+    for (auto *desliz : deslizamientos) {
+        int id = desliz->compatible(nullptr);
+        // Sin ruta con fin en la señal, activar() libera el deslizamiento
+        if (id >= 0 || desliz->señal_inicio->ruta_fin == nullptr) desliz->activar(id);
     }
     log(id, "disuelta");
 }

@@ -36,6 +36,8 @@ int ruta_deslizamiento::compatible(movimiento *r)
     rutas_afectadas.clear();
     if (r != nullptr)
         rutas_afectadas.insert(r);
+    if (señal_inicio->ruta_fin != nullptr)
+        rutas_afectadas.insert(señal_inicio->ruta_fin);
 
     // Priorizar deslizamientos orientados que coincidan con las rutas afectadas
     int max_orientado_compatible = -1;
