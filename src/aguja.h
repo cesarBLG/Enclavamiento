@@ -103,6 +103,11 @@ class aguja : public seccion_via, public estado_aguja
     }
     void desenclavar(movimiento *r)
     {
+        if (escape != nullptr && (posicion_enclavada == PosicionAguja::Normal || !escape->talonable)) {
+            escape->escape = nullptr;
+            escape->desenclavar(r);
+            escape->escape = this;
+        }
         enclavada.erase(r);
         if (enclavada.empty()) posicion_enclavada = std::nullopt;
     }

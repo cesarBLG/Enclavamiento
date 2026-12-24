@@ -391,7 +391,7 @@ void señal_impl::determinar_aspecto()
         // Itinerarios por vía desviada
         if (agujas.velocidad < velocidad_tramo) {
             bool fin_itinerario;
-            if (ruta_fin != nullptr && ruta_fin->tipo == TipoMovimiento::Maniobra)
+            if (ruta_fin != nullptr && (ruta_fin->tipo == TipoMovimiento::Maniobra || ruta_fin->tipo == TipoMovimiento::Rebase))
                 fin_itinerario = false;
             else if (ruta_fin == nullptr && (seccion_prev == nullptr || !seccion_prev->is_trayecto()))
                 fin_itinerario = false;
@@ -405,12 +405,27 @@ void señal_impl::determinar_aspecto()
                         posible = false;
                 } else if (itinerarios_desviada) {
                     // Señal en vía de apartado desde la que todos los itinerarios existentes son a vía desviada
-                    if (!is_aspecto_disponible(aspecto_extendido(aspecto_desviada)) && !is_aspecto_disponible(aspecto_ext_desviada)) {
-                        // Itinerarios sin anuncio de parada: abrir sin esperar al reconocimiento
-                        if (fin_itinerario && (aprec_anterior_reconocido == ReconocimientoAnuncioPrecaucion::Inactivo || aprec_anterior_reconocido == ReconocimientoAnuncioPrecaucion::PerdidaReconocimiento))
-                            posible = false;
-                    } else if ((fin_itinerario && aprec_anterior_reconocido != ReconocimientoAnuncioPrecaucion::Reconocido) || aprec_anterior_reconocido == ReconocimientoAnuncioPrecaucion::PerdidaReconocimiento) {
-                        posible = false;
+                    bool req_aprec_reconocido = true;
+                    if (ruta_fin != nullptr && ruta_fin->es_ruta) {
+                        auto &sigs = ruta_fin->get_señales();
+                        for (int i=sigs.size() - 1; i>=0; i--) {
+                            if (sigs[i]->tipo == TipoSeñal::Retroceso || sigs[i]->tipo == TipoSeñal::Maniobra || clase == ClaseSeñal::Virtual)
+                                continue;
+                            // Itinerario a desviada con un itinerario desde una vía general
+                            if (sigs[i]->bañeras.contains(id))
+                                req_aprec_reconocido = false;
+                            break;
+                        }
+                    }
+                    if (req_aprec_reconocido) {
+                        if (!is_aspecto_disponible(aspecto_extendido(aspecto_desviada)) && !is_aspecto_disponible(aspecto_ext_desviada)) {
+                            // Itinerarios sin anuncio de parada: abrir sin esperar al reconocimiento
+                            if (ruta_fin && (aprec_anterior_reconocido == ReconocimientoAnuncioPrecaucion::Inactivo || aprec_anterior_reconocido == ReconocimientoAnuncioPrecaucion::PerdidaReconocimiento))
+                                posible = false;
+                        } else {
+                            if ((ruta_fin && aprec_anterior_reconocido != ReconocimientoAnuncioPrecaucion::Reconocido) || aprec_anterior_reconocido == ReconocimientoAnuncioPrecaucion::PerdidaReconocimiento)
+                                posible = false;
+                        }
                     }
                 } else {
                     // Itinerarios a vía de apartado y vuelta a vía general
