@@ -479,6 +479,17 @@ void from_json(const json &j, estado_mando &estado)
     if (j.contains("Cedido")) estado.cedido = j["Cedido"];
     estado.emergencia = j.value("Emergencia", false);
 }
+void to_json(json &j, const estado_dependencia &estado)
+{
+    j["Mando"] = estado.mando;
+    j["Cerrada"] = estado.cerrada;
+}
+void from_json(const json &j, estado_dependencia &estado)
+{
+    if (j == "desconexion") return;
+    estado.mando = j["Mando"];
+    estado.cerrada = j.value("Cerrada", false);
+}
 void to_json(json &j, const estado_señal &estado)
 {
     j["Aspecto"] = estado.aspecto;

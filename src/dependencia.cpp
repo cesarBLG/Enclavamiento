@@ -242,8 +242,10 @@ bool dependencia::set_servicio_intermitente(bool cerrar)
             }
         }
     }
+    bool cambio = cerrada != cerrar;
     cerrada = cerrar;
 
     calcular_vinculacion_bloqueos();
+    if (cambio) send_state();
     return true;
 }

@@ -42,9 +42,14 @@ public:
     bool inicializada = false;
     dependencia(const std::string id, const json &j);
     void update();
+    estado_dependencia get_estado() const
+    {
+        return {mando_actual, cerrada};
+    }
     void send_state()
     {
         send_message("mando/"+id+"/state", json(mando_actual).dump());
+        send_message("dependencia/"+id+"/state", json(get_estado()).dump());
         remota_cambio_elemento("dep", id_elemento(id, "DEP"));
     }
     void set_mando(estado_mando estado)
