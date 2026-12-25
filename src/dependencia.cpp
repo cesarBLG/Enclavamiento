@@ -33,8 +33,8 @@ movimiento_servicio_intermitente::movimiento_servicio_intermitente(const std::st
         if (sig.ruta_necesaria)
             señales.push_back(::señal_impls[id_elemento::from_default_dep(id, estacion)]);
     }
-    for (auto &[id, sec] : cfg.secciones) {
-        secciones.push_back({::secciones[id_elemento::from_default_dep(id, estacion)], std::nullopt, {sec.first, sec.second}});
+    for (auto &[id, pines] : cfg.secciones) {
+        secciones.push_back({::secciones[id_elemento::from_default_dep(id, estacion)], std::nullopt, pines});
     }
 }
 dependencia::dependencia(const std::string id, const json &j) : id(id)

@@ -17,7 +17,7 @@ struct config_servicio_intermitente
     std::set<std::string> itinerarios_apertura;
     std::map<std::string, config_señal_servicio_intermitente> señales_abiertas;
     std::map<std::string, lados<int>> posicion_aparatos;
-    std::map<std::string, std::pair<int, int>> secciones;
+    std::map<std::string, lados<int>> secciones;
 };
 class movimiento_servicio_intermitente : public movimiento
 {
@@ -49,7 +49,7 @@ public:
     }
     void set_mando(estado_mando estado)
     {
-        if (estado.central && cerrada) set_servicio_intermitente(false);
+        //if (estado.central && cerrada) set_servicio_intermitente(false);
         mando_actual = estado;
         for (auto &[id, bloqueo] : bloqueos) {
             bloqueo->cambio_mando(estado);
